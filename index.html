@@ -1,0 +1,2076 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>TAKT PLAN — Live Status Board</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;400;500;600;700;800&display=swap');
+
+:root {
+  --bg:       #05080f;
+  --bg1:      #07101e;
+  --bg2:      #0a1525;
+  --border:   #0d1e35;
+  --border2:  #1e3a5f;
+  --muted:    #1e3a5f;
+  --text:     #94a3b8;
+  --text2:    #475569;
+
+  --hoisted:  #22c55e;
+  --delayed:  #ef4444;
+  --pending:  #64748b;
+
+  --col-w-sm: 120px;
+  --col-w-lg: 210px;
+  --time-w:   72px;
+}
+
+* { box-sizing: border-box; margin:0; padding:0; }
+body { background:var(--bg); font-family:'Barlow Condensed',sans-serif; color:var(--text); overflow-x:hidden; }
+::-webkit-scrollbar { width:5px; height:5px; }
+::-webkit-scrollbar-track { background:var(--bg); }
+::-webkit-scrollbar-thumb { background:var(--border2); border-radius:3px; }
+
+/* ── TOP BAR ── */
+.topbar {
+  background:linear-gradient(90deg,#07101e,#0c1a30);
+  border-bottom:1px solid var(--border2);
+  padding:10px 18px;
+  display:flex; justify-content:space-between; align-items:center;
+  flex-wrap:wrap; gap:8px;
+  position:sticky; top:0; z-index:200;
+  box-shadow:0 2px 24px rgba(0,0,0,.6);
+}
+.tb-left { display:flex; flex-direction:column; gap:1px; }
+.tb-eyebrow { font-family:'Share Tech Mono',monospace; font-size:8px; color:var(--muted); letter-spacing:.3em; text-transform:uppercase; }
+.tb-title { font-size:19px; font-weight:800; color:#e2e8f0; letter-spacing:.06em; text-transform:uppercase; }
+.tb-title em { color:#3b82f6; font-style:normal; }
+.tb-right { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
+
+/* ── STATUS LEGEND BADGES ── */
+.status-badge {
+  display:inline-flex; align-items:center; gap:4px;
+  padding:3px 9px; border-radius:2px; font-size:10px; font-weight:700;
+  letter-spacing:.04em; border:1px solid; font-family:'Barlow Condensed',sans-serif;
+}
+.badge-hoisted { color:var(--hoisted); border-color:var(--hoisted)44; background:rgba(34,197,94,.08); }
+.badge-delayed  { color:var(--delayed);  border-color:var(--delayed)44;  background:rgba(239,68,68,.08); }
+.badge-pending  { color:var(--pending);  border-color:var(--pending)44;  background:rgba(100,116,139,.08); }
+
+/* ── CONTROLS ── */
+.controls {
+  background:var(--bg1);
+  border-bottom:1px solid var(--border);
+  padding:7px 18px;
+  display:flex; gap:7px; flex-wrap:wrap; align-items:center;
+  position:sticky; top:87px; z-index:199;
+}
+.ctrl-label { font-family:'Share Tech Mono',monospace; font-size:8px; color:var(--muted); letter-spacing:.2em; text-transform:uppercase; }
+.ctrl-sep   { width:1px; height:16px; background:var(--border); }
+.btn {
+  padding:3px 10px; border-radius:2px;
+  border:1px solid var(--border2); background:transparent;
+  color:var(--text2); cursor:pointer; font-size:11px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:600; letter-spacing:.04em;
+  transition:all .15s;
+}
+.btn:hover { border-color:#3b82f6; color:#93c5fd; }
+.btn.active-blue   { background:rgba(59,130,246,.15); border-color:#3b82f6; color:#60a5fa; }
+.btn.active-green  { background:rgba(16,185,129,.15); border-color:#10b981; color:#34d399; }
+.btn.active-amber  { background:rgba(245,158,11,.15);  border-color:#f59e0b; color:#fbbf24; }
+.ctrl-select {
+  background:var(--bg2); border:1px solid var(--border2); color:var(--text);
+  border-radius:2px; padding:3px 8px; font-size:11px; font-family:'Barlow Condensed',sans-serif;
+}
+
+/* ── MATRIX WRAPPER ── */
+.matrix-wrap { overflow-x:auto; overflow-y:auto; padding:14px 18px 40px; }
+
+/* ── TABLE ── */
+.matrix-table { border-collapse:collapse; table-layout:fixed; }
+
+.th-corner {
+  width:var(--time-w); min-width:var(--time-w);
+  background:var(--bg1); border-right:2px solid var(--border); border-bottom:2px solid var(--border);
+  padding:6px 8px; position:sticky; left:0; top:0; z-index:60; vertical-align:bottom;
+}
+.th-day {
+  background:var(--bg1);
+  border-left:1px solid var(--border); border-bottom:2px solid var(--border);
+  padding:6px 6px; text-align:center; cursor:pointer; user-select:none;
+  vertical-align:bottom; transition:background .15s;
+  width:var(--col-w-sm); min-width:var(--col-w-sm);
+}
+.th-day:hover { background:var(--bg2); }
+.th-day.col-open { background:rgba(59,130,246,.07); width:var(--col-w-lg); min-width:var(--col-w-lg); }
+.day-num   { font-size:12px; font-weight:800; letter-spacing:.05em; }
+.day-meta  { font-family:'Share Tech Mono',monospace; font-size:7px; color:var(--muted); margin-top:1px; }
+.day-stats { display:flex; justify-content:center; gap:4px; margin-top:3px; flex-wrap:wrap; }
+.ds-pill   { font-size:7px; font-weight:700; padding:1px 4px; border-radius:1px; }
+
+/* ── HOUR ROW ── */
+.td-hour {
+  background:var(--bg1); border-right:2px solid var(--border); border-bottom:1px solid #080e1a;
+  padding:0 8px; position:sticky; left:0; z-index:10; white-space:nowrap;
+  vertical-align:middle; user-select:none; cursor:pointer; transition:background .15s;
+  width:var(--time-w); min-width:var(--time-w);
+}
+.td-hour:hover { background:var(--bg2); }
+.td-hour.row-open { background:#0a1828; border-bottom:1px solid var(--border2); }
+.hour-inner { display:flex; align-items:center; gap:5px; height:30px; }
+.hour-text  { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--border2); font-weight:700; }
+.hour-text.open { color:#60a5fa; }
+.chevron    { font-size:7px; color:var(--muted); transition:transform .2s; }
+.chevron.open { transform:rotate(90deg); color:#3b82f6; }
+
+/* ── DATA CELL ── */
+.td-cell {
+  border-left:1px solid #080e1a; border-bottom:1px solid #080e1a;
+  vertical-align:top; overflow:hidden; transition:background .15s;
+  width:var(--col-w-sm); min-width:var(--col-w-sm);
+}
+.td-cell.col-open { width:var(--col-w-lg); min-width:var(--col-w-lg); }
+.td-cell.drag-over { outline:2px dashed #3b82f6 !important; outline-offset:-2px; background:rgba(59,130,246,.08) !important; }
+
+/* ── COLLAPSED CELL ── */
+.cell-chips { display:flex; align-items:center; height:30px; padding:0 4px; gap:2px; flex-wrap:wrap; overflow:hidden; }
+.chip {
+  display:inline-flex; align-items:center; gap:2px;
+  padding:1px 5px; border-radius:2px; font-size:8px; font-weight:700;
+  font-family:'Share Tech Mono',monospace; white-space:nowrap; line-height:14px;
+  border:1px solid; cursor:pointer; transition:opacity .15s;
+  position:relative;
+}
+.chip:hover { opacity:.85; }
+.chip .status-dot {
+  width:5px; height:5px; border-radius:50%; flex-shrink:0;
+}
+
+/* ── EXPANDED CELL ── */
+.cell-cards { padding:3px; display:flex; flex-direction:column; gap:2px; }
+
+.act-card {
+  border-radius:2px; border-left:2px solid; padding:3px 5px;
+  cursor:grab; transition:all .15s; position:relative; user-select:none;
+}
+.act-card:hover { filter:brightness(1.15); }
+.act-card.dragging { opacity:.4; cursor:grabbing; }
+.act-card.status-hoisted { border-left-width:3px; }
+.act-card.status-delayed  { border-left-color:var(--delayed) !important; animation:pulse-red 1.5s ease-in-out infinite; }
+.act-card.status-missed   { border-left-color:#f97316 !important; animation:pulse-orange 2s ease-in-out infinite; }
+
+@keyframes pulse-orange {
+  0%,100% { box-shadow:0 0 0 0 rgba(249,115,22,0); }
+  50%      { box-shadow:0 0 0 3px rgba(249,115,22,.2); }
+}
+
+@keyframes pulse-red {
+  0%,100% { box-shadow:0 0 0 0 rgba(239,68,68,0); }
+  50%      { box-shadow:0 0 0 3px rgba(239,68,68,.2); }
+}
+
+.act-header  { display:flex; align-items:center; justify-content:space-between; gap:3px; }
+.act-time    { font-family:'Share Tech Mono',monospace; font-size:7px; color:var(--text2); line-height:1; }
+.act-name    { font-size:9px; font-weight:600; line-height:1.25; word-break:break-word; margin-top:1px; }
+.act-footer  { display:flex; align-items:center; gap:3px; margin-top:2px; flex-wrap:wrap; }
+.act-part    { font-size:7px; font-weight:700; padding:0 3px; border-radius:1px; line-height:12px; }
+.act-status  { font-size:7px; font-weight:800; padding:0 4px; border-radius:1px; line-height:12px; letter-spacing:.04em; }
+
+/* ── STATUS MENU (popup) ── */
+.status-menu {
+  position:fixed; z-index:1000; background:#0f1e35;
+  border:1px solid var(--border2); border-radius:3px;
+  box-shadow:0 8px 32px rgba(0,0,0,.7);
+  min-width:150px; overflow:hidden;
+  animation:fadeIn .12s ease;
+}
+@keyframes fadeIn { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+.sm-header  { padding:6px 10px; border-bottom:1px solid var(--border); font-family:'Share Tech Mono',monospace; font-size:8px; color:var(--muted); letter-spacing:.15em; }
+.sm-item    { padding:7px 12px; cursor:pointer; font-size:11px; font-weight:600; display:flex; align-items:center; gap:7px; transition:background .1s; }
+.sm-item:hover { background:var(--bg2); }
+.sm-dot     { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+
+/* ── DELAY REASON MODAL ── */
+.delay-overlay {
+  position:fixed; inset:0; z-index:600;
+  background:rgba(5,8,15,.88); backdrop-filter:blur(4px);
+  display:flex; align-items:center; justify-content:center;
+  animation:fadeIn .15s ease;
+}
+.delay-modal {
+  background:#0a1525; border:1px solid #ef444455; border-radius:4px;
+  width:360px; max-width:95vw;
+  box-shadow:0 24px 64px rgba(0,0,0,.8), 0 0 0 1px #ef444422;
+  animation:slideUp .2s ease; overflow:hidden;
+}
+.delay-modal-header {
+  background:linear-gradient(90deg,#150707,#1a0a0a);
+  border-bottom:1px solid #ef444433; padding:13px 18px;
+  display:flex; align-items:flex-start; justify-content:space-between; gap:10px;
+}
+.delay-modal-title { font-size:13px; font-weight:800; color:#ef4444; letter-spacing:.06em; text-transform:uppercase; }
+.delay-modal-sub { font-family:'Share Tech Mono',monospace; font-size:8px; color:#475569; margin-top:3px; }
+.delay-modal-body { padding:14px 18px; display:flex; flex-direction:column; gap:11px; }
+.delay-section-label {
+  font-family:'Share Tech Mono',monospace; font-size:8px; color:#ef444477;
+  letter-spacing:.2em; text-transform:uppercase; margin-bottom:6px;
+}
+.delay-reasons-grid { display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+.delay-reason-btn {
+  padding:7px 8px; border-radius:2px; border:1px solid #1e3a5f;
+  background:#060b14; color:#475569; cursor:pointer; font-size:10px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:600;
+  text-align:left; transition:all .12s; line-height:1.3;
+  display:flex; align-items:flex-start; gap:5px;
+}
+.delay-reason-btn:hover { border-color:#ef444466; color:#ef4444; background:rgba(239,68,68,.05); }
+.delay-reason-btn.selected { border-color:#ef4444; color:#ef4444; background:rgba(239,68,68,.12); }
+.delay-reason-icon { font-size:12px; flex-shrink:0; line-height:1; }
+.delay-custom-input {
+  width:100%; background:#060b14; border:1px solid #1e3a5f; color:#e2e8f0;
+  border-radius:2px; padding:7px 10px; font-size:12px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:500; resize:none;
+  transition:border-color .15s; box-sizing:border-box;
+}
+.delay-custom-input:focus { outline:none; border-color:#ef444488; }
+.delay-custom-input::placeholder { color:#1e3a5f; }
+.delay-modal-footer {
+  padding:10px 18px; border-top:1px solid #0d1e35;
+  display:flex; gap:8px; justify-content:flex-end; background:#060b14;
+}
+.delay-btn-cancel {
+  padding:6px 14px; border-radius:2px; border:1px solid #1e3a5f;
+  background:transparent; color:#475569; cursor:pointer; font-size:11px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:600;
+}
+.delay-btn-cancel:hover { border-color:#334155; color:#64748b; }
+.delay-btn-confirm {
+  padding:6px 18px; border-radius:2px; border:1px solid #ef444466;
+  background:rgba(239,68,68,.15); color:#ef4444; cursor:pointer; font-size:11px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:800; letter-spacing:.04em;
+}
+.delay-btn-confirm:hover { background:rgba(239,68,68,.28); border-color:#ef4444; }
+.delay-reason-tag {
+  display:inline-flex; align-items:center; gap:3px; flex-wrap:wrap;
+  margin-top:3px; padding:2px 5px; border-radius:1px;
+  background:rgba(239,68,68,.1); border:1px solid #ef444433;
+  font-size:7px; color:#ef4444; font-family:'Share Tech Mono',monospace; line-height:1.5;
+}
+
+/* ── TOAST ── */
+.toast {
+  position:fixed; bottom:20px; right:20px; z-index:2000;
+  background:#0f1e35; border:1px solid var(--border2);
+  border-radius:3px; padding:9px 14px;
+  font-family:'Barlow Condensed',sans-serif; font-size:12px; font-weight:600; color:var(--text);
+  box-shadow:0 4px 20px rgba(0,0,0,.6);
+  animation:slideUp .25s ease;
+  display:flex; align-items:center; gap:8px;
+}
+@keyframes slideUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
+
+/* ── LEGEND ── */
+.legend-wrap {
+  padding:10px 18px 8px; border-top:1px solid var(--border);
+  display:flex; flex-wrap:wrap; gap:5px; align-items:center; background:var(--bg);
+}
+.legend-label { font-family:'Share Tech Mono',monospace; font-size:8px; color:var(--muted); letter-spacing:.2em; margin-right:3px; }
+.lg-chip {
+  display:flex; align-items:center; gap:3px; padding:2px 8px; border-radius:10px;
+  cursor:pointer; font-size:9px; font-weight:600; border:1px solid var(--border);
+  background:var(--bg1); color:#334155; transition:all .15s;
+}
+.lg-chip:hover { border-color:var(--border2); color:var(--text2); }
+.lg-chip.active { color:inherit; }
+.lg-dot { width:5px; height:5px; border-radius:50%; flex-shrink:0; }
+
+/* ── DAILY % COMPLETE PANEL ── */
+.pct-panel {
+  padding:12px 18px 14px; background:#040810;
+  border-top:1px solid #0d1e35;
+}
+.pct-panel-title {
+  font-family:'Share Tech Mono',monospace; font-size:8px; color:#1e3a5f;
+  letter-spacing:.25em; text-transform:uppercase; margin-bottom:10px;
+  display:flex; align-items:center; gap:8px;
+}
+.pct-grid {
+  display:grid; grid-template-columns:repeat(12,1fr); gap:4px;
+}
+.pct-col {
+  display:flex; flex-direction:column; gap:3px;
+  padding:7px 5px; border-radius:2px;
+  border:1px solid #0d1e35; background:#060b14;
+  transition:border-color .15s; min-width:0;
+}
+.pct-col:hover { border-color:#1e3a5f; }
+.pct-day-label {
+  font-family:'Share Tech Mono',monospace; font-size:7px;
+  color:#334155; text-align:center; letter-spacing:.05em;
+}
+.pct-value {
+  font-size:15px; font-weight:900; text-align:center; line-height:1;
+  font-family:'Barlow Condensed',sans-serif;
+}
+.pct-bar-wrap {
+  height:4px; border-radius:2px; background:#0d1e35; overflow:hidden;
+}
+.pct-bar-fill { height:100%; border-radius:2px; transition:width .5s ease; }
+.pct-counts { display:flex; flex-direction:column; gap:1px; margin-top:2px; }
+.pct-count-row {
+  display:flex; justify-content:space-between; align-items:center;
+  font-family:'Share Tech Mono',monospace; font-size:6px;
+}
+.pct-date-sub {
+  font-family:'Share Tech Mono',monospace; font-size:6px;
+  color:#1e3a5f; text-align:center; margin-top:2px;
+}
+
+/* ── SUMMARY ── */
+.summary-bar { display:flex; gap:8px; flex-wrap:wrap; padding:10px 18px; background:var(--bg1); border-top:1px solid var(--border); }
+.sb {
+  flex:1; min-width:155px; padding:10px 14px; border-radius:2px;
+  cursor:pointer; border:1px solid var(--border); background:var(--bg); transition:all .15s;
+}
+.sb:hover { border-color:var(--border2); }
+.sb.active { border-color:currentColor; }
+.sb-title  { font-size:13px; font-weight:800; margin-bottom:5px; }
+.sb-grid   { display:grid; grid-template-columns:1fr 1fr; gap:2px; font-family:'Share Tech Mono',monospace; font-size:8px; color:var(--text2); }
+
+/* drag ghost */
+.drag-ghost {
+  position:fixed; pointer-events:none; z-index:3000;
+  padding:4px 8px; border-radius:3px; font-size:10px; font-weight:700;
+  font-family:'Barlow Condensed',sans-serif;
+  background:#1e3a5f; border:1px solid #3b82f6; color:#93c5fd;
+  box-shadow:0 4px 16px rgba(0,0,0,.8);
+  white-space:nowrap;
+  transform:translate(-50%,-50%);
+}
+
+/* ── CALENDAR MODAL ── */
+.cal-overlay {
+  position:fixed; inset:0; z-index:400;
+  background:rgba(5,8,15,.85); backdrop-filter:blur(4px);
+  display:flex; align-items:center; justify-content:center;
+  animation:fadeIn .15s ease;
+}
+.cal-modal {
+  background:#0a1525; border:1px solid #1e3a5f; border-radius:4px;
+  padding:0; width:340px; max-width:95vw;
+  box-shadow:0 24px 64px rgba(0,0,0,.8);
+  animation:slideUp .2s ease;
+  overflow:hidden;
+}
+.cal-header {
+  background:linear-gradient(90deg,#07101e,#0c1a30);
+  border-bottom:1px solid #1e3a5f; padding:14px 18px;
+  display:flex; align-items:center; justify-content:space-between;
+}
+.cal-title { font-size:14px; font-weight:800; color:#e2e8f0; letter-spacing:.06em; text-transform:uppercase; }
+.cal-close { background:none; border:none; color:#475569; cursor:pointer; font-size:16px; line-height:1; padding:2px 5px; }
+.cal-close:hover { color:#94a3b8; }
+.cal-body { padding:18px; }
+
+.cal-section { margin-bottom:16px; }
+.cal-section-label {
+  font-family:'Share Tech Mono',monospace; font-size:8px; color:#1e3a5f;
+  letter-spacing:.25em; text-transform:uppercase; margin-bottom:6px;
+}
+.cal-date-input {
+  width:100%; background:#07101e; border:1px solid #1e3a5f; color:#e2e8f0;
+  border-radius:3px; padding:8px 10px; font-size:13px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:600;
+  cursor:pointer; transition:border-color .15s;
+}
+.cal-date-input:focus { outline:none; border-color:#3b82f6; }
+.cal-date-input::-webkit-calendar-picker-indicator { filter:invert(1) opacity(0.4); cursor:pointer; }
+
+.cal-preview {
+  background:#060b14; border:1px solid #0d1e35; border-radius:3px;
+  overflow:hidden; margin-top:8px;
+}
+.cal-preview-row {
+  display:grid; grid-template-columns:40px 1fr 80px;
+  align-items:center; padding:4px 10px; border-bottom:1px solid #080e1a;
+  font-size:10px; gap:6px;
+}
+.cal-preview-row:last-child { border-bottom:none; }
+.cal-preview-row.holiday { background:rgba(239,68,68,.06); }
+.cal-preview-row.sunday  { background:rgba(71,85,105,.06); }
+.cpd-num  { font-family:'Share Tech Mono',monospace; font-size:11px; font-weight:700; color:#3b82f6; }
+.cpd-date { font-size:10px; color:#94a3b8; font-weight:600; }
+.cpd-note { font-size:8px; text-align:right; font-weight:700; }
+
+.cal-holidays-section { margin-top:4px; }
+.cal-holidays-list {
+  max-height:110px; overflow-y:auto;
+  background:#060b14; border:1px solid #0d1e35; border-radius:3px;
+  padding:4px;
+}
+.holiday-item {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:4px 8px; border-radius:2px; font-size:10px;
+}
+.holiday-item:hover { background:#0a1525; }
+.hi-date { font-family:'Share Tech Mono',monospace; font-size:9px; color:#f59e0b; }
+.hi-name { color:#94a3b8; flex:1; margin-left:8px; }
+.hi-del  { background:none; border:none; color:#334155; cursor:pointer; font-size:11px; padding:0 3px; }
+.hi-del:hover { color:#ef4444; }
+.cal-add-holiday {
+  display:flex; gap:6px; margin-top:6px;
+}
+.cal-add-holiday input {
+  background:#07101e; border:1px solid #1e3a5f; color:#e2e8f0;
+  border-radius:2px; padding:5px 8px; font-size:10px;
+  font-family:'Barlow Condensed',sans-serif;
+}
+.cal-add-holiday input:focus { outline:none; border-color:#3b82f6; }
+.cal-add-holiday input[type="date"] { width:130px; }
+.cal-add-holiday input[type="date"]::-webkit-calendar-picker-indicator { filter:invert(1) opacity(.3); }
+.cal-add-holiday input[type="text"] { flex:1; }
+.cal-btn-add {
+  background:rgba(59,130,246,.15); border:1px solid #3b82f6;
+  color:#60a5fa; border-radius:2px; padding:5px 10px;
+  font-size:10px; font-weight:700; cursor:pointer;
+  font-family:'Barlow Condensed',sans-serif; white-space:nowrap;
+}
+.cal-btn-add:hover { background:rgba(59,130,246,.25); }
+
+.cal-footer {
+  border-top:1px solid #0d1e35; padding:12px 18px;
+  display:flex; justify-content:flex-end; gap:8px;
+}
+.cal-btn-cancel {
+  background:transparent; border:1px solid #1e3a5f; color:#475569;
+  border-radius:2px; padding:6px 16px; font-size:11px; font-weight:600;
+  cursor:pointer; font-family:'Barlow Condensed',sans-serif;
+}
+.cal-btn-cancel:hover { border-color:#3b82f6; color:#93c5fd; }
+.cal-btn-apply {
+  background:rgba(59,130,246,.15); border:1px solid #3b82f6;
+  color:#60a5fa; border-radius:2px; padding:6px 16px;
+  font-size:11px; font-weight:700; cursor:pointer;
+  font-family:'Barlow Condensed',sans-serif; letter-spacing:.04em;
+}
+.cal-btn-apply:hover { background:rgba(59,130,246,.3); }
+
+/* ── DAY HEADER DATE BAND ── */
+.day-cal-date { font-family:'Share Tech Mono',monospace; font-size:8px; margin-top:2px; font-weight:700; }
+.day-cal-dow  { font-size:7px; margin-top:1px; opacity:.7; }
+.day-holiday-tag {
+  font-size:7px; font-weight:800; padding:1px 5px; border-radius:1px;
+  background:rgba(245,158,11,.15); color:#f59e0b; border:1px solid #f59e0b44;
+  margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
+}
+
+/* ── CALENDAR STRIP (between topbar and controls) ── */
+.cal-strip {
+  background:#07101e; border-bottom:1px solid #0d1e35;
+  padding:6px 18px; display:flex; align-items:center; gap:10px;
+  font-size:11px; font-weight:600;
+}
+.cs-label { font-family:'Share Tech Mono',monospace; font-size:8px; color:#1e3a5f; letter-spacing:.2em; }
+.cs-range { color:#60a5fa; font-weight:700; }
+.cs-btn {
+  background:rgba(59,130,246,.1); border:1px solid #1e3a5f88; color:#60a5fa;
+  border-radius:2px; padding:3px 10px; font-size:10px; font-weight:700;
+  cursor:pointer; font-family:'Barlow Condensed',sans-serif;
+  display:flex; align-items:center; gap:5px; transition:all .15s;
+}
+.cs-btn:hover { border-color:#3b82f6; background:rgba(59,130,246,.2); }
+.cs-holiday-count { font-family:'Share Tech Mono',monospace; font-size:8px; color:#f59e0b; }
+.cs-sep { width:1px; height:14px; background:#0d1e35; }
+.cs-block-date-badge {
+  display:inline-flex; align-items:center; gap:4px;
+  font-family:'Share Tech Mono',monospace; font-size:9px; color:#94a3b8;
+  background:#050d1a; border:1px solid #1e3a5f; border-radius:4px;
+  padding:2px 7px; white-space:nowrap;
+}
+/* ── PPC DASHBOARD ── */
+.dash-overlay {
+  position:fixed; inset:0; z-index:350;
+  background:#03050d; overflow-y:auto;
+  animation:fadeIn .2s ease;
+}
+.dash-wrap { max-width:1200px; margin:0 auto; padding:20px 24px 60px; }
+.dash-header {
+  display:flex; align-items:center; justify-content:space-between;
+  margin-bottom:22px; flex-wrap:wrap; gap:10px;
+}
+.dash-title { font-size:18px; font-weight:900; color:#e2e8f0; letter-spacing:.06em; text-transform:uppercase; }
+.dash-title em { color:#3b82f6; font-style:normal; }
+.dash-close {
+  padding:5px 14px; border-radius:2px; border:1px solid #1e3a5f;
+  background:transparent; color:#475569; cursor:pointer; font-size:11px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:700;
+}
+.dash-close:hover { border-color:#3b82f6; color:#60a5fa; }
+
+/* KPI strip */
+.dash-kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:22px; }
+.dash-kpi {
+  background:#060c18; border:1px solid #0d1e35; border-radius:3px;
+  padding:14px 16px; display:flex; flex-direction:column; gap:3px;
+}
+.dash-kpi-label { font-family:'Share Tech Mono',monospace; font-size:8px; color:#1e3a5f; letter-spacing:.2em; text-transform:uppercase; }
+.dash-kpi-value { font-size:28px; font-weight:900; font-family:'Barlow Condensed',sans-serif; line-height:1; }
+.dash-kpi-sub   { font-size:10px; color:#334155; font-family:'Share Tech Mono',monospace; }
+
+/* Section headers */
+.dash-section { margin-bottom:22px; }
+.dash-section-title {
+  font-family:'Share Tech Mono',monospace; font-size:8px; color:#1e3a5f;
+  letter-spacing:.25em; text-transform:uppercase; margin-bottom:12px;
+  display:flex; align-items:center; gap:10px;
+}
+.dash-section-title::after { content:""; flex:1; height:1px; background:#0d1e35; }
+
+/* PPC chart */
+.ppc-chart { display:flex; align-items:flex-end; gap:6px; height:140px; padding:0 4px; }
+.ppc-bar-wrap {
+  flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; height:100%;
+  cursor:pointer;
+}
+.ppc-bar-outer { flex:1; width:100%; background:#0d1e35; border-radius:2px 2px 0 0; position:relative; display:flex; align-items:flex-end; min-height:4px; }
+.ppc-bar-inner { width:100%; border-radius:2px 2px 0 0; transition:height .5s ease; position:relative; }
+.ppc-bar-label { font-family:'Share Tech Mono',monospace; font-size:8px; text-align:center; }
+.ppc-bar-day   { font-family:'Share Tech Mono',monospace; font-size:7px; color:#334155; text-align:center; }
+.ppc-bar-pct   {
+  position:absolute; top:-18px; left:50%; transform:translateX(-50%);
+  font-size:9px; font-weight:900; white-space:nowrap;
+  font-family:'Barlow Condensed',sans-serif;
+}
+.ppc-target-line {
+  position:absolute; left:0; right:0; border-top:1px dashed #3b82f644;
+  pointer-events:none;
+}
+
+/* Delay reasons pareto */
+.pareto-wrap { display:flex; flex-direction:column; gap:5px; }
+.pareto-row {
+  display:grid; grid-template-columns:160px 1fr 50px 80px;
+  align-items:center; gap:10px; padding:6px 10px;
+  border-radius:2px; background:#060c18; border:1px solid #0d1e35;
+  cursor:pointer; transition:all .15s;
+}
+.pareto-row:hover { border-color:#ef444444; background:#0f0808; }
+.pareto-row.expanded { border-color:#ef444466; background:#100a0a; }
+.pareto-label { font-size:11px; font-weight:700; color:#94a3b8; display:flex; align-items:center; gap:5px; }
+.pareto-bar-wrap { height:8px; background:#0d1e35; border-radius:2px; overflow:hidden; }
+.pareto-bar-fill { height:100%; background:linear-gradient(90deg,#b91c1c,#ef4444); border-radius:2px; transition:width .5s; }
+.pareto-count { font-size:12px; font-weight:800; color:#ef4444; text-align:right; font-family:'Barlow Condensed',sans-serif; }
+.pareto-pct   { font-size:10px; color:#475569; text-align:right; font-family:'Share Tech Mono',monospace; }
+
+/* AI advice panel */
+.ai-panel {
+  grid-column:1/-1; padding:12px 14px; border-top:1px solid #1a0808;
+  display:grid; grid-template-columns:1fr 1fr; gap:14px;
+}
+.ai-col-title {
+  font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:.2em;
+  text-transform:uppercase; margin-bottom:8px;
+}
+.ai-action {
+  display:flex; align-items:flex-start; gap:7px; padding:5px 0;
+  border-bottom:1px solid #0d1e35; font-size:11px; color:#94a3b8; line-height:1.4;
+}
+.ai-action:last-child { border-bottom:none; }
+.ai-action-num {
+  width:16px; height:16px; border-radius:50%; display:flex; align-items:center;
+  justify-content:center; font-size:8px; font-weight:900; flex-shrink:0; margin-top:1px;
+  font-family:'Share Tech Mono',monospace;
+}
+.ai-loading {
+  display:flex; align-items:center; gap:8px; padding:12px;
+  font-family:'Share Tech Mono',monospace; font-size:9px; color:#1e3a5f;
+  animation:pulse-text 1.4s ease-in-out infinite;
+}
+@keyframes pulse-text { 0%,100%{opacity:.4} 50%{opacity:1} }
+
+/* ── RESET CONFIRM MODAL ── */
+.reset-overlay {
+  position:fixed; inset:0; z-index:700;
+  background:rgba(5,8,15,.92); backdrop-filter:blur(6px);
+  display:flex; align-items:center; justify-content:center;
+  animation:fadeIn .15s ease;
+}
+.reset-modal {
+  background:#0a1525; border:1px solid #f9731655; border-radius:4px;
+  width:340px; max-width:95vw; padding:24px 24px 18px;
+  box-shadow:0 24px 64px rgba(0,0,0,.8);
+  animation:slideUp .2s ease; text-align:center;
+}
+.reset-icon   { font-size:36px; margin-bottom:10px; }
+.reset-title  { font-size:15px; font-weight:900; color:#f97316; letter-spacing:.05em; text-transform:uppercase; margin-bottom:6px; }
+.reset-body   { font-size:12px; color:#64748b; line-height:1.6; margin-bottom:18px; }
+.reset-footer { display:flex; gap:8px; justify-content:center; }
+.reset-btn-cancel {
+  padding:7px 20px; border-radius:2px; border:1px solid #1e3a5f;
+  background:transparent; color:#475569; cursor:pointer; font-size:12px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:700;
+}
+.reset-btn-cancel:hover { border-color:#334155; color:#64748b; }
+.reset-btn-confirm {
+  padding:7px 20px; border-radius:2px; border:1px solid #f9731666;
+  background:rgba(249,115,22,.15); color:#f97316; cursor:pointer; font-size:12px;
+  font-family:'Barlow Condensed',sans-serif; font-weight:900; letter-spacing:.04em;
+}
+.reset-btn-confirm:hover { background:rgba(249,115,22,.28); border-color:#f97316; }
+
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+var __defProp = Object.defineProperty;
+var __defProps = Object.defineProperties;
+var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+var __getOwnPropSymbols = Object.getOwnPropertySymbols;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __propIsEnum = Object.prototype.propertyIsEnumerable;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+var __spreadValues = (a, b) => {
+  for (var prop in b || (b = {}))
+    if (__hasOwnProp.call(b, prop))
+      __defNormalProp(a, prop, b[prop]);
+  if (__getOwnPropSymbols)
+    for (var prop of __getOwnPropSymbols(b)) {
+      if (__propIsEnum.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    }
+  return a;
+};
+var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
+const { useState, useMemo, useCallback, useRef, useEffect } = React;
+const TYPES = {
+  PC: { label: "Precast Column", short: "PC", color: "#60a5fa", bg: "rgba(30,58,95,.75)" },
+  PW: { label: "Precast Wall", short: "PW", color: "#a78bfa", bg: "rgba(46,26,95,.75)" },
+  LW: { label: "Lift Wall", short: "LW", color: "#38bdf8", bg: "rgba(12,42,64,.75)" },
+  K1F: { label: "K1 Beam", short: "K1F", color: "#34d399", bg: "rgba(6,78,59,.75)" },
+  KHF: { label: "KHF Beam", short: "KHF", color: "#6ee7b7", bg: "rgba(6,95,70,.75)" },
+  K2F: { label: "K2 Beam", short: "K2F", color: "#4ade80", bg: "rgba(20,83,45,.75)" },
+  KPH: { label: "KPH Beam", short: "KPH", color: "#86efac", bg: "rgba(22,101,52,.75)" },
+  KGW: { label: "KGW Element", short: "KGW", color: "#fb923c", bg: "rgba(67,20,7,.75)" },
+  KPV: { label: "KPV Element", short: "KPV", color: "#fbbf24", bg: "rgba(69,26,3,.75)" },
+  PCS: { label: "Precast Slab", short: "PCS", color: "#c084fc", bg: "rgba(46,16,101,.75)" },
+  LPS: { label: "LPS Delivery", short: "LPS", color: "#f472b6", bg: "rgba(80,7,36,.75)" },
+  PBU: { label: "PBU Element", short: "PBU", color: "#2dd4bf", bg: "rgba(4,47,46,.75)" },
+  SPHS: { label: "SPHS Shaft", short: "SPHS", color: "#7dd3fc", bg: "rgba(12,26,64,.75)" },
+  DPHS: { label: "DPHS Shaft", short: "DPHS", color: "#818cf8", bg: "rgba(30,27,75,.75)" },
+  PHS: { label: "PHS Element", short: "PHS", color: "#e879f9", bg: "rgba(45,10,78,.75)" },
+  HNPK: { label: "HNPK Element", short: "HNPK", color: "#67e8f9", bg: "rgba(8,51,68,.75)" },
+  SF: { label: "SF Element", short: "SF", color: "#fde68a", bg: "rgba(28,20,0,.75)" },
+  FW: { label: "Falsework", short: "FW", color: "#94a3b8", bg: "rgba(30,41,59,.75)" },
+  REBAR: { label: "Rebar Work", short: "RBR", color: "#fca5a5", bg: "rgba(42,10,10,.75)" },
+  ELEC: { label: "Electrical", short: "ELC", color: "#fde047", bg: "rgba(26,21,0,.75)" },
+  SLAB: { label: "Slab Casting", short: "SLAB", color: "#e2e8f0", bg: "rgba(30,41,59,.75)" },
+  CAST: { label: "Core Cage Cast", short: "CAST", color: "#d1d5db", bg: "rgba(28,28,28,.75)" },
+  UNLOAD: { label: "Unloading", short: "UNLD", color: "#5eead4", bg: "rgba(4,47,46,.75)" },
+  PD: { label: "PD Element", short: "PD", color: "#f87171", bg: "rgba(42,10,10,.75)" },
+  PT: { label: "PT Element", short: "PT", color: "#fb7185", bg: "rgba(45,10,30,.75)" },
+  MISC: { label: "Misc/Delivery", short: "MISC", color: "#cbd5e1", bg: "rgba(30,41,59,.75)" },
+  BREAK: { label: "Lunch Break", short: "LCH", color: "#475569", bg: "rgba(17,24,39,.75)" }
+};
+const T = (k) => TYPES[k] || { label: k, short: k, color: "#94a3b8", bg: "rgba(30,41,59,.75)" };
+const BLOCKS = {
+  "404B": { label: "Block 404B", color: "#3b82f6" },
+  "406A": { label: "Block 406A", color: "#10b981" },
+  "406B": { label: "Block 406B", color: "#f59e0b" }
+};
+const HOURS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21];
+const toMin = (t) => {
+  const [h, m] = (t || "0:0").split(":").map(Number);
+  return h * 60 + m;
+};
+const partColor = (p) => p === "A" ? "#60a5fa" : p === "B" ? "#f59e0b" : p === "AB" ? "#a78bfa" : "#64748b";
+const STATUS_CONFIG = {
+  pending: { label: "Pending", color: "#64748b", dot: "#475569", icon: "\u25CB" },
+  hoisted: { label: "Hoisted \u2713", color: "#22c55e", dot: "#16a34a", icon: "\u2713" },
+  delayed: { label: "Delayed \u26A0", color: "#ef4444", dot: "#dc2626", icon: "\u26A0" },
+  missed: { label: "Missed \u2715", color: "#f97316", dot: "#ea580c", icon: "\u2715" }
+};
+const DELAY_REASONS = [
+  { icon: "\u{1F327}", label: "Weather", desc: "Rain / strong wind" },
+  { icon: "\u{1F3D7}", label: "Crane breakdown", desc: "Equipment failure" },
+  { icon: "\u{1F4E6}", label: "Precast not ready", desc: "Casting / delivery delay" },
+  { icon: "\u{1F4CB}", label: "Drawing not approved", desc: "IFC / RFI pending" },
+  { icon: "\u{1F477}", label: "Labour shortage", desc: "Insufficient manpower" },
+  { icon: "\u26A0", label: "Safety hold", desc: "Stop-work / toolbox" },
+  { icon: "\u{1F529}", label: "Access / scaffold", desc: "Work platform not ready" },
+  { icon: "\u{1F504}", label: "Sequence conflict", desc: "Preceding work incomplete" },
+  { icon: "\u{1F69B}", label: "Delivery delay", desc: "Logistics / traffic" },
+  { icon: "\u{1F4D0}", label: "Survey / alignment", desc: "Re-check required" }
+];
+const SG_HOLIDAYS_DEFAULT = [
+  { date: "2024-01-01", name: "New Year's Day" },
+  { date: "2024-02-10", name: "Chinese New Year" },
+  { date: "2024-02-11", name: "Chinese New Year (Day 2)" },
+  { date: "2024-02-12", name: "CNY In-lieu" },
+  { date: "2024-03-29", name: "Good Friday" },
+  { date: "2024-04-10", name: "Hari Raya Puasa" },
+  { date: "2024-05-01", name: "Labour Day" },
+  { date: "2024-05-23", name: "Vesak Day" },
+  { date: "2024-06-17", name: "Hari Raya Haji" },
+  { date: "2024-08-09", name: "National Day" },
+  { date: "2024-10-31", name: "Deepavali" },
+  { date: "2024-11-01", name: "Deepavali In-lieu" },
+  { date: "2024-12-25", name: "Christmas Day" },
+  { date: "2025-01-01", name: "New Year's Day" },
+  { date: "2025-01-29", name: "Chinese New Year" },
+  { date: "2025-01-30", name: "Chinese New Year (Day 2)" },
+  { date: "2025-03-31", name: "Hari Raya Puasa" },
+  { date: "2025-04-18", name: "Good Friday" },
+  { date: "2025-05-01", name: "Labour Day" },
+  { date: "2025-05-12", name: "Vesak Day" },
+  { date: "2025-06-06", name: "Hari Raya Haji" },
+  { date: "2025-08-09", name: "National Day" },
+  { date: "2025-10-20", name: "Deepavali" },
+  { date: "2025-12-25", name: "Christmas Day" },
+  { date: "2026-01-01", name: "New Year's Day" },
+  { date: "2026-02-17", name: "Chinese New Year" },
+  { date: "2026-02-18", name: "Chinese New Year (Day 2)" },
+  { date: "2026-03-20", name: "Hari Raya Puasa" },
+  { date: "2026-04-03", name: "Good Friday" },
+  { date: "2026-05-01", name: "Labour Day" },
+  { date: "2026-05-31", name: "Vesak Day" },
+  { date: "2026-05-27", name: "Hari Raya Haji" },
+  { date: "2026-08-10", name: "National Day" },
+  { date: "2026-11-08", name: "Deepavali" },
+  { date: "2026-12-25", name: "Christmas Day" }
+];
+const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MON_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const parseLocalDate = (s) => {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const fmtShort = (dt) => `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}`;
+const fmtFull = (dt) => `${dt.getDate()} ${MON_SHORT[dt.getMonth()]} ${dt.getFullYear()}`;
+const dateKey = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+const addDays = (dt, n) => {
+  const d = new Date(dt);
+  d.setDate(d.getDate() + n);
+  return d;
+};
+function computeDayDates(startStr, holidays) {
+  if (!startStr) return null;
+  const hset = new Set(holidays.map((h) => h.date));
+  const result = {};
+  let cur = parseLocalDate(startStr);
+  for (let day = 1; day <= 12; day++) {
+    while (cur.getDay() === 0 || hset.has(dateKey(cur))) cur = addDays(cur, 1);
+    result[day] = new Date(cur);
+    cur = addDays(cur, 1);
+  }
+  return result;
+}
+const RAW_SCHEDULE = {
+  "404B": {
+    1: [
+      { time: "07:30", activity: "4B-17PC3-C", part: "A", type: "PC" },
+      { time: "08:15", activity: "4B-17PC405-B", part: "A", type: "PC" },
+      { time: "09:00", activity: "4B-17PC403-B", part: "A", type: "PC" },
+      { time: "09:45", activity: "4B-17PC43-BX", part: "A", type: "PC" },
+      { time: "10:30", activity: "4B-17PC32-B", part: "A", type: "PC" },
+      { time: "11:15", activity: "4B-17PC53zv-B", part: "A", type: "PC" },
+      { time: "12:00", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "4B-17PC57zv-B", part: "A", type: "PC" },
+      { time: "13:45", activity: "4B-17PC53zv-BX", part: "A", type: "PC" },
+      { time: "14:45", activity: "PC-KGW-41aX", part: "A", type: "KGW" },
+      { time: "15:45", activity: "PC-KGW-31a", part: "A", type: "KGW" },
+      { time: "16:45", activity: "PC-KGW-51a", part: "A", type: "KGW" },
+      { time: "18:30", activity: "4B-17PW43-1", part: "A", type: "PW" },
+      { time: "19:15", activity: "4B-17PW33", part: "A", type: "PW" },
+      { time: "08:00", activity: "REBAR WORK", part: "B", type: "REBAR" },
+      { time: "08:00", activity: "Electrical work", part: "B", type: "ELEC" },
+      { time: "10:00", activity: "K1F(4) \u2013 HLBM", part: "A", type: "K1F" },
+      { time: "17:00", activity: "K1HF/K2F \u2013 HLBM", part: "A", type: "KHF" }
+    ],
+    2: [
+      { time: "07:30", activity: "4B-PCK1F-41BX", part: "A", type: "K1F" },
+      { time: "08:30", activity: "4B-PCK1F-51B", part: "A", type: "K1F" },
+      { time: "09:30", activity: "4B-PCK1F-51BX", part: "A", type: "K1F" },
+      { time: "10:30", activity: "4B-K1F-44X", part: "A", type: "K1F" },
+      { time: "11:15", activity: "4B-K1F-32", part: "A", type: "K1F" },
+      { time: "12:00", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "4B-K1F-31", part: "A", type: "K1F" },
+      { time: "13:45", activity: "4B-K1F-52", part: "A", type: "K1F" },
+      { time: "14:30", activity: "4B-K1F-52X", part: "A", type: "K1F" },
+      { time: "15:15", activity: "4B-K1F-43X", part: "A", type: "K1F" },
+      { time: "16:00", activity: "4B-K1F-54", part: "A", type: "K1F" },
+      { time: "17:30", activity: "4B-K1HF-401", part: "A", type: "KHF" },
+      { time: "18:00", activity: "1FW1-2700", part: "A", type: "FW" },
+      { time: "18:30", activity: "PHS(3) unloading", part: "A", type: "PHS" },
+      { time: "19:00", activity: "4R-SPHS-2X", part: "B", type: "SPHS" },
+      { time: "20:30", activity: "3R-SPHS-2", part: "B", type: "SPHS" },
+      { time: "21:30", activity: "5R-DPHS-2", part: "B", type: "DPHS" },
+      { time: "08:00", activity: "Falsework", part: "B", type: "FW" },
+      { time: "08:00", activity: "REBAR WORK", part: "B", type: "REBAR" }
+    ],
+    3: [
+      { time: "07:30", activity: "LW-401 [Rev2]", part: "A", type: "LW" },
+      { time: "08:15", activity: "LW-402", part: "A", type: "LW" },
+      { time: "09:00", activity: "LW-403", part: "A", type: "LW" },
+      { time: "09:45", activity: "4B-17PW42ZX", part: "A", type: "PW" },
+      { time: "10:30", activity: "4B-17PW32a", part: "A", type: "PW" },
+      { time: "11:45", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "4B-17PW52zv", part: "A", type: "PW" },
+      { time: "13:45", activity: "4B-17PW52zvX", part: "A", type: "PW" },
+      { time: "14:30", activity: "4B-17PW33", part: "A", type: "PW" },
+      { time: "16:00", activity: "4B-17PW51av", part: "A", type: "PW" },
+      { time: "18:30", activity: "1SF-7-1717X", part: "A", type: "SF" },
+      { time: "20:00", activity: "4B-K1HF-11A", part: "A", type: "KHF" },
+      { time: "13:00", activity: "SLAB CASTING", part: "B", type: "SLAB" },
+      { time: "10:00", activity: "PC-K1F(2) \u2013 HLBM", part: "B", type: "K1F" },
+      { time: "17:00", activity: "PC-K1F(3) \u2013 HLBM", part: "B", type: "K1F" }
+    ],
+    4: [
+      { time: "07:30", activity: "4B-17PC3-C", part: "B", type: "PC" },
+      { time: "08:15", activity: "4B-17PC43z-BX", part: "B", type: "PC" },
+      { time: "09:00", activity: "4B-17PC43z-B", part: "B", type: "PC" },
+      { time: "09:45", activity: "4B-17PC53z-B", part: "B", type: "PC" },
+      { time: "10:30", activity: "4B-17PC53-BX", part: "B", type: "PC" },
+      { time: "11:15", activity: "4B-17PC401-B", part: "B", type: "PC" },
+      { time: "12:00", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "4B-17PC402-A", part: "B", type: "PC" },
+      { time: "13:45", activity: "4B-17PC404-A", part: "B", type: "PC" },
+      { time: "14:30", activity: "4B-17PC2-C", part: "B", type: "PC" },
+      { time: "15:15", activity: "PC-KGW-41aX", part: "B", type: "KGW" },
+      { time: "17:15", activity: "PC-KGW-51a", part: "B", type: "KGW" },
+      { time: "08:00", activity: "Falsework", part: "A", type: "FW" },
+      { time: "10:00", activity: "K1F(6) \u2013 HLBM", part: "B", type: "K1F" }
+    ],
+    5: [
+      { time: "07:30", activity: "4B-PCK1F-41BX", part: "B", type: "K1F" },
+      { time: "08:30", activity: "4B-PCK1F-42B", part: "B", type: "K1F" },
+      { time: "09:30", activity: "4B-PCK1F-41B", part: "B", type: "K1F" },
+      { time: "10:30", activity: "4B-PCK1F-51B", part: "B", type: "K1F" },
+      { time: "11:30", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "4B-PCK1F-51BX", part: "B", type: "K1F" },
+      { time: "14:00", activity: "4B-K1F-53", part: "B", type: "K1F" },
+      { time: "14:45", activity: "4B-K1F-53X", part: "B", type: "K1F" },
+      { time: "15:30", activity: "4B-K1F-43X", part: "B", type: "K1F" },
+      { time: "17:00", activity: "4B-K1F-54", part: "B", type: "K1F" },
+      { time: "18:30", activity: "4B-K1HF-10BX", part: "B", type: "KHF" },
+      { time: "19:00", activity: "1FW-2700", part: "B", type: "FW" },
+      { time: "19:30", activity: "Precast Unloading", part: "", type: "UNLOAD" },
+      { time: "08:00", activity: "Falsework", part: "A", type: "FW" },
+      { time: "19:00", activity: "PCS(5) \u2013 YTC", part: "A", type: "PCS" },
+      { time: "11:00", activity: "LPS(13) \u2013 PA1", part: "A", type: "LPS" }
+    ],
+    6: [
+      { time: "07:30", activity: "4B-17PW42ZX", part: "B", type: "PW" },
+      { time: "08:15", activity: "4B-17PW42Z", part: "B", type: "PW" },
+      { time: "09:00", activity: "4B-17PW52", part: "B", type: "PW" },
+      { time: "09:45", activity: "4B-17PW52X", part: "B", type: "PW" },
+      { time: "10:30", activity: "4B-17PW41aX", part: "B", type: "PW" },
+      { time: "12:00", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "4B-17PW51a", part: "B", type: "PW" },
+      { time: "13:45", activity: "4B-17PW53z", part: "B", type: "PW" },
+      { time: "15:15", activity: "4B-17PW51-1", part: "B", type: "PW" },
+      { time: "16:00", activity: "1SF-7-1717X", part: "B", type: "SF" },
+      { time: "17:15", activity: "4B-K1HF-11", part: "B", type: "KHF" },
+      { time: "18:15", activity: "Unloading", part: "", type: "UNLOAD" },
+      { time: "08:00", activity: "Falsework", part: "A", type: "FW" },
+      { time: "18:00", activity: "HNPK/KPV/K2F", part: "A", type: "MISC" },
+      { time: "19:00", activity: "KPH(7) \u2013 TUAS", part: "AB", type: "KPH" },
+      { time: "11:00", activity: "LPS(14) \u2013 PA2", part: "A", type: "LPS" }
+    ],
+    7: [
+      { time: "07:30", activity: "4B-PCS5-06", part: "A", type: "PCS" },
+      { time: "07:45", activity: "4B-PCS5-07", part: "A", type: "PCS" },
+      { time: "08:00", activity: "4B-PCS5-08", part: "A", type: "PCS" },
+      { time: "08:15", activity: "4B-PCS5-B1", part: "A", type: "PCS" },
+      { time: "08:45", activity: "HNPK-4aX", part: "A", type: "HNPK" },
+      { time: "09:05", activity: "HNPK-3", part: "A", type: "HNPK" },
+      { time: "09:25", activity: "HNPK-5", part: "A", type: "HNPK" },
+      { time: "10:05", activity: "LPS", part: "A", type: "LPS" },
+      { time: "11:50", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "LPS (continued)", part: "A", type: "LPS" },
+      { time: "13:00", activity: "SLAB CASTING", part: "B", type: "SLAB" },
+      { time: "08:00", activity: "Falsework", part: "B", type: "FW" },
+      { time: "17:30", activity: "HNPK/KPV \u2013 PLANT2", part: "B", type: "MISC" },
+      { time: "18:30", activity: "PCS(7) \u2013 YTC", part: "B", type: "PCS" },
+      { time: "19:30", activity: "PBU(2) \u2013 SELETAR", part: "A", type: "PBU" }
+    ],
+    8: [
+      { time: "07:30", activity: "3R-PBU-3a", part: "A", type: "PBU" },
+      { time: "08:45", activity: "4R-PBU-3aX", part: "A", type: "PBU" },
+      { time: "10:00", activity: "5R-PBU-3a", part: "A", type: "PBU" },
+      { time: "11:15", activity: "5R-PBU-3aX", part: "A", type: "PBU" },
+      { time: "12:15", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:15", activity: "4B-KPH-41X", part: "A", type: "KPH" },
+      { time: "13:35", activity: "4B-KPH-51", part: "A", type: "KPH" },
+      { time: "14:15", activity: "4B-K2F-31", part: "A", type: "K2F" },
+      { time: "15:05", activity: "3K2F-410a", part: "A", type: "K2F" },
+      { time: "16:45", activity: "1KPV-406", part: "A", type: "KPV" },
+      { time: "17:45", activity: "PD-01", part: "A", type: "PD" },
+      { time: "18:15", activity: "Unloading", part: "", type: "UNLOAD" },
+      { time: "08:00", activity: "Falsework", part: "B", type: "FW" },
+      { time: "11:00", activity: "PBU(2) \u2013 SELETAR", part: "A", type: "PBU" },
+      { time: "18:00", activity: "K2F/PD \u2013 PLANT2", part: "B", type: "MISC" }
+    ],
+    9: [
+      { time: "07:30", activity: "4B-PCS5-05", part: "B", type: "PCS" },
+      { time: "07:45", activity: "4B-PCS5-04", part: "B", type: "PCS" },
+      { time: "08:00", activity: "4B-PCS5-03", part: "B", type: "PCS" },
+      { time: "08:30", activity: "4B-PCS5-A1", part: "B", type: "PCS" },
+      { time: "09:00", activity: "4B-PCS5-01", part: "B", type: "PCS" },
+      { time: "09:15", activity: "HNPK-4", part: "B", type: "HNPK" },
+      { time: "09:55", activity: "HNPK-5a", part: "B", type: "HNPK" },
+      { time: "10:35", activity: "LPS", part: "B", type: "LPS" },
+      { time: "11:50", activity: "CORE CAGE CASTING", part: "A", type: "CAST" },
+      { time: "14:50", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "15:15", activity: "LPS (continued)", part: "B", type: "LPS" },
+      { time: "08:00", activity: "Falsework", part: "B", type: "FW" },
+      { time: "08:00", activity: "REBAR WORK", part: "A", type: "REBAR" },
+      { time: "18:30", activity: "PC KGW/LW \u2013 PLANT2", part: "A", type: "KGW" }
+    ],
+    10: [
+      { time: "07:45", activity: "LPS", part: "B", type: "LPS" },
+      { time: "10:15", activity: "4R-PBU-3aX", part: "B", type: "PBU" },
+      { time: "11:30", activity: "PBU(2) unloading", part: "B", type: "PBU" },
+      { time: "12:00", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "4R-PBU-3a", part: "B", type: "PBU" },
+      { time: "14:15", activity: "5R-PBU-3a", part: "B", type: "PBU" },
+      { time: "15:30", activity: "Unloading", part: "", type: "UNLOAD" },
+      { time: "08:00", activity: "REBAR WORK", part: "A", type: "REBAR" },
+      { time: "15:00", activity: "PW/SF \u2013 PLANT2", part: "A", type: "PW" },
+      { time: "17:00", activity: "PHS(3) \u2013 PPT", part: "A", type: "PHS" },
+      { time: "18:00", activity: "PC(8) \u2013 HL-SENAI", part: "A", type: "PC" }
+    ],
+    11: [
+      { time: "08:30", activity: "5R-SPHS-2a", part: "A", type: "SPHS" },
+      { time: "09:30", activity: "5R-SPHS-2aX", part: "A", type: "SPHS" },
+      { time: "10:30", activity: "5R-PBU-3aX", part: "B", type: "PBU" },
+      { time: "11:45", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "13:00", activity: "4B-KPH-41X", part: "B", type: "KPH" },
+      { time: "13:20", activity: "4B-KPH-41", part: "B", type: "KPH" },
+      { time: "13:40", activity: "4B-KPH-51", part: "B", type: "KPH" },
+      { time: "14:20", activity: "2K2F-403a", part: "B", type: "K2F" },
+      { time: "16:00", activity: "1K2F-402", part: "B", type: "K2F" },
+      { time: "16:50", activity: "1KPV-405", part: "B", type: "KPV" },
+      { time: "17:50", activity: "Unloading", part: "", type: "UNLOAD" },
+      { time: "08:00", activity: "Falsework", part: "A", type: "FW" },
+      { time: "17:30", activity: "HNPK/KPV \u2013 PLANT2", part: "B", type: "MISC" },
+      { time: "18:30", activity: "PCS(7) \u2013 YTC", part: "B", type: "PCS" }
+    ],
+    12: [
+      { time: "07:50", activity: "3KPV-408a", part: "B", type: "KPV" },
+      { time: "08:10", activity: "PD-01", part: "B", type: "PD" },
+      { time: "09:10", activity: "PT401", part: "B", type: "PT" },
+      { time: "10:30", activity: "PC1422", part: "B", type: "PC" },
+      { time: "12:00", activity: "CORE CAGE CASTING", part: "B", type: "CAST" },
+      { time: "15:00", activity: "Lunch", part: "", type: "BREAK" },
+      { time: "08:00", activity: "REBAR WORK", part: "B", type: "REBAR" },
+      { time: "13:00", activity: "SLAB CASTING", part: "A", type: "SLAB" },
+      { time: "10:00", activity: "PC-K1F(3) \u2013 HLBM", part: "A", type: "K1F" },
+      { time: "15:00", activity: "PW(6) \u2013 YTC", part: "B", type: "PW" }
+    ]
+  },
+  "406A": {
+    1: [{ time: "07:30", activity: "6A-17PC43z-B", part: "A", type: "PC" }, { time: "08:15", activity: "6A-17PC43z-BX", part: "A", type: "PC" }, { time: "09:00", activity: "6A-17PC32-B", part: "A", type: "PC" }, { time: "09:45", activity: "6A-17PC501-B", part: "A", type: "PC" }, { time: "10:30", activity: "6A-17PC502-B", part: "A", type: "PC" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "PC-KGW-41a", part: "A", type: "KGW" }, { time: "14:00", activity: "PC-KGW-41aX", part: "A", type: "KGW" }, { time: "16:00", activity: "6A-PW-33", part: "A", type: "PW" }, { time: "08:00", activity: "REBAR WORK", part: "B", type: "REBAR" }, { time: "08:00", activity: "Electrical work", part: "B", type: "ELEC" }, { time: "10:00", activity: "K1F(4) \u2013 HLBM", part: "A", type: "K1F" }],
+    2: [{ time: "07:30", activity: "6A-PC-K1F-41B", part: "A", type: "K1F" }, { time: "08:30", activity: "6A-PC-K1F-41BX", part: "A", type: "K1F" }, { time: "09:30", activity: "6A-PC-K1F-42B", part: "A", type: "K1F" }, { time: "10:30", activity: "6A-K1F-43", part: "A", type: "K1F" }, { time: "11:15", activity: "6A-K1F-43X", part: "A", type: "K1F" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6A-K1F-31a", part: "A", type: "K1F" }, { time: "13:45", activity: "6A-K1F-32a", part: "A", type: "K1F" }, { time: "14:30", activity: "1FW-2700", part: "A", type: "FW" }, { time: "15:15", activity: "6A-K1HF-501X", part: "A", type: "KHF" }, { time: "16:00", activity: "6A-4R-DPHS-2", part: "B", type: "DPHS" }, { time: "16:45", activity: "6A-5R-SPHS-2a", part: "B", type: "SPHS" }, { time: "08:00", activity: "Falsework", part: "B", type: "FW" }],
+    3: [{ time: "07:30", activity: "6A-LW-503", part: "A", type: "LW" }, { time: "08:15", activity: "6A-LW-502", part: "A", type: "LW" }, { time: "09:00", activity: "6A-LW-501", part: "A", type: "LW" }, { time: "09:45", activity: "6A-PW-41-A", part: "A", type: "PW" }, { time: "10:30", activity: "6A-PW-42z", part: "A", type: "PW" }, { time: "11:45", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6A-17PW41aX", part: "A", type: "PW" }, { time: "14:30", activity: "6A-17PW31b", part: "A", type: "PW" }, { time: "16:00", activity: "1SF-7-1717X", part: "A", type: "SF" }, { time: "18:30", activity: "6A-K1HF-11", part: "A", type: "KHF" }, { time: "13:00", activity: "SLAB CASTING", part: "B", type: "SLAB" }],
+    4: [{ time: "07:30", activity: "6A-PC1444", part: "A", type: "PC" }, { time: "08:15", activity: "6A-17PC503Bx", part: "B", type: "PC" }, { time: "09:00", activity: "6A-17PC53z-B", part: "B", type: "PC" }, { time: "09:45", activity: "6A-17PC53z-BX", part: "B", type: "PC" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6A-PC-KGW-51aX", part: "B", type: "KGW" }, { time: "14:00", activity: "6A-PC-KGW-51a", part: "B", type: "KGW" }, { time: "17:00", activity: "6A-17PW53Z", part: "B", type: "PW" }, { time: "08:00", activity: "Falsework", part: "A", type: "FW" }, { time: "10:00", activity: "K1F(6) \u2013 HLBM", part: "B", type: "K1F" }],
+    5: [{ time: "07:30", activity: "6A-PCK1F-51A", part: "B", type: "K1F" }, { time: "08:30", activity: "6A-PCK1F-51AX", part: "B", type: "K1F" }, { time: "09:30", activity: "6A-K1F-53A", part: "B", type: "K1F" }, { time: "11:00", activity: "6A-K1F-54", part: "B", type: "K1F" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6A-PCK1F-41BX", part: "B", type: "K1F" }, { time: "14:00", activity: "6A-PCK1F-42B", part: "B", type: "K1F" }, { time: "19:00", activity: "Precast Unloading", part: "", type: "UNLOAD" }, { time: "08:00", activity: "Falsework", part: "A", type: "FW" }, { time: "11:00", activity: "LPS(13) \u2013 PA1", part: "A", type: "LPS" }],
+    6: [{ time: "07:30", activity: "6A-17PW51a", part: "B", type: "PW" }, { time: "08:15", activity: "6A-17PW51c", part: "B", type: "PW" }, { time: "09:00", activity: "6A-17PW52z", part: "B", type: "PW" }, { time: "09:45", activity: "6A-17PW52zX", part: "B", type: "PW" }, { time: "10:30", activity: "6A-17PW41aX", part: "B", type: "PW" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6A-17PW42Z", part: "B", type: "PW" }, { time: "16:00", activity: "6A-K1HF-11A", part: "B", type: "KHF" }, { time: "08:00", activity: "Falsework", part: "A", type: "FW" }, { time: "11:00", activity: "LPS(14) \u2013 PA2", part: "A", type: "LPS" }],
+    7: [{ time: "07:30", activity: "6A-PCS5-1", part: "A", type: "PCS" }, { time: "08:00", activity: "6A-PCS5-A2", part: "A", type: "PCS" }, { time: "08:45", activity: "HNPK-3", part: "A", type: "HNPK" }, { time: "09:45", activity: "LPS", part: "A", type: "LPS" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "LPS (continued)", part: "A", type: "LPS" }, { time: "15:00", activity: "6A-PC1422", part: "A", type: "PC" }, { time: "16:00", activity: "Unloading", part: "", type: "UNLOAD" }, { time: "08:00", activity: "Falsework", part: "B", type: "FW" }, { time: "18:30", activity: "PCS(7) \u2013 YTC", part: "B", type: "PCS" }],
+    8: [{ time: "07:30", activity: "3R-PBU-3a", part: "A", type: "PBU" }, { time: "08:45", activity: "4R-PBU-3aX", part: "A", type: "PBU" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6A-K2F-31", part: "A", type: "K2F" }, { time: "14:20", activity: "6A-KPH-41X", part: "A", type: "KPH" }, { time: "15:00", activity: "PD-01", part: "A", type: "PD" }, { time: "15:30", activity: "1KPV-502", part: "A", type: "KPV" }, { time: "16:10", activity: "1K2F-501", part: "A", type: "K2F" }, { time: "08:00", activity: "Falsework", part: "B", type: "FW" }],
+    9: [{ time: "07:30", activity: "6A-PCS5-04", part: "B", type: "PCS" }, { time: "07:45", activity: "6A-PCS5-05", part: "B", type: "PCS" }, { time: "08:00", activity: "6A-PCS5-06", part: "B", type: "PCS" }, { time: "08:30", activity: "HNPK-4", part: "B", type: "HNPK" }, { time: "09:50", activity: "LPS", part: "B", type: "LPS" }, { time: "11:50", activity: "CORE CAGE CASTING", part: "A", type: "CAST" }, { time: "14:50", activity: "Lunch", part: "", type: "BREAK" }, { time: "08:00", activity: "Falsework", part: "B", type: "FW" }, { time: "18:30", activity: "PC KGW \u2013 PLANT2", part: "A", type: "KGW" }],
+    10: [{ time: "07:30", activity: "LPS", part: "B", type: "LPS" }, { time: "09:45", activity: "4R-PBU-3aX", part: "B", type: "PBU" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "5R-PBU-3a", part: "B", type: "PBU" }, { time: "17:45", activity: "Unloading", part: "", type: "UNLOAD" }, { time: "18:00", activity: "PC(8) \u2013 HL-SENAI", part: "A", type: "PC" }],
+    11: [{ time: "07:30", activity: "LPS", part: "B", type: "LPS" }, { time: "08:30", activity: "6A-KPH-51", part: "B", type: "KPH" }, { time: "09:10", activity: "6A-KPH-41X", part: "B", type: "KPH" }, { time: "10:50", activity: "1KPV-505", part: "B", type: "KPV" }, { time: "11:30", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "1K2F-506", part: "B", type: "K2F" }, { time: "14:00", activity: "4R-DPHS-2a", part: "A", type: "DPHS" }, { time: "15:00", activity: "3R-SPHS-2", part: "A", type: "SPHS" }, { time: "08:00", activity: "Falsework", part: "A", type: "FW" }, { time: "15:00", activity: "PW(6) \u2013 YTC", part: "A", type: "PW" }],
+    12: [{ time: "08:00", activity: "REBAR WORK", part: "A", type: "REBAR" }, { time: "13:00", activity: "SLAB CASTING", part: "A", type: "SLAB" }, { time: "10:00", activity: "PC-K1F(3) \u2013 HLBM", part: "A", type: "K1F" }, { time: "15:00", activity: "PW(6) \u2013 YTC", part: "B", type: "PW" }]
+  },
+  "406B": {
+    1: [{ time: "07:30", activity: "6B-17PC603-B", part: "A", type: "PC" }, { time: "08:15", activity: "6B-17PC604-BX", part: "A", type: "PC" }, { time: "09:00", activity: "6B-17PC53z-BX", part: "A", type: "PC" }, { time: "09:45", activity: "6B-17PC53z-B", part: "A", type: "PC" }, { time: "10:30", activity: "6B-17PC57z-B", part: "A", type: "PC" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6B-17PC43-BX", part: "A", type: "PC" }, { time: "14:00", activity: "PC-KGW-41-1a", part: "A", type: "KGW" }, { time: "16:00", activity: "PC-KGW-51aX", part: "A", type: "KGW" }, { time: "18:00", activity: "6B-17PW43-1", part: "A", type: "PW" }, { time: "19:30", activity: "LW-601", part: "A", type: "LW" }, { time: "08:00", activity: "REBAR WORK", part: "B", type: "REBAR" }, { time: "10:00", activity: "K1F(4) \u2013 HLBM", part: "A", type: "K1F" }],
+    2: [{ time: "07:30", activity: "6B-16PCK1F-41a", part: "A", type: "K1F" }, { time: "09:30", activity: "6B-K1F-44a", part: "A", type: "K1F" }, { time: "10:30", activity: "6B-K1F-44aX", part: "A", type: "K1F" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6B-K1F-43X", part: "A", type: "K1F" }, { time: "13:45", activity: "6B-PCK1F-51BX", part: "A", type: "K1F" }, { time: "16:00", activity: "6B-K1F-52", part: "A", type: "K1F" }, { time: "18:00", activity: "PHS(3) unloading", part: "A", type: "PHS" }, { time: "18:30", activity: "4R-SPHS-2bX", part: "B", type: "SPHS" }, { time: "20:30", activity: "5R-DPHS-2", part: "B", type: "DPHS" }, { time: "08:00", activity: "Falsework", part: "B", type: "FW" }],
+    3: [{ time: "07:30", activity: "1FW1-2700", part: "A", type: "FW" }, { time: "08:15", activity: "LW-602", part: "A", type: "LW" }, { time: "09:00", activity: "LW-603", part: "A", type: "LW" }, { time: "09:45", activity: "6B-17PW42X", part: "A", type: "PW" }, { time: "10:30", activity: "6B-17PW41X", part: "A", type: "PW" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6B-17PW42", part: "A", type: "PW" }, { time: "16:00", activity: "6B-17PW51z", part: "A", type: "PW" }, { time: "16:45", activity: "1SF-7-1717X", part: "A", type: "SF" }, { time: "18:15", activity: "4B-K1HF-11A", part: "A", type: "KHF" }, { time: "13:00", activity: "SLAB CASTING", part: "B", type: "SLAB" }],
+    4: [{ time: "07:30", activity: "6B-17PC601-B", part: "B", type: "PC" }, { time: "08:15", activity: "6B-17PC602-B", part: "B", type: "PC" }, { time: "09:00", activity: "6B-17PC43-BX", part: "B", type: "PC" }, { time: "09:45", activity: "6B-17PC53-B", part: "B", type: "PC" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6B-17PC53-DX", part: "B", type: "PC" }, { time: "13:45", activity: "PC-KGW-41-1aX", part: "B", type: "KGW" }, { time: "15:45", activity: "PC-KGW-51a", part: "B", type: "KGW" }, { time: "17:45", activity: "6B-17PW43X", part: "B", type: "PW" }, { time: "18:30", activity: "6B-17PW53", part: "B", type: "PW" }, { time: "08:00", activity: "Falsework", part: "A", type: "FW" }],
+    5: [{ time: "07:30", activity: "6B-K1F-44aX", part: "B", type: "K1F" }, { time: "08:15", activity: "6B-16PCK1F-41aX", part: "B", type: "K1F" }, { time: "09:15", activity: "6B-16PCK1F-51a", part: "B", type: "K1F" }, { time: "10:15", activity: "6B-PCK1F-51B", part: "B", type: "K1F" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6B-K1F-53a", part: "B", type: "K1F" }, { time: "17:30", activity: "6B-K1F-54X", part: "B", type: "K1F" }, { time: "19:00", activity: "Unloading", part: "", type: "UNLOAD" }, { time: "08:00", activity: "Falsework", part: "A", type: "FW" }, { time: "11:00", activity: "LPS(15) \u2013 PA1", part: "A", type: "LPS" }],
+    6: [{ time: "07:30", activity: "6B-17PW41aX", part: "B", type: "PW" }, { time: "08:15", activity: "6B-17PW42X", part: "B", type: "PW" }, { time: "09:00", activity: "6B-17PW51b", part: "B", type: "PW" }, { time: "09:45", activity: "6B-17PW52", part: "B", type: "PW" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "6B-17PW51-1", part: "B", type: "PW" }, { time: "15:15", activity: "6B-17PW601-A", part: "B", type: "PW" }, { time: "17:30", activity: "6B-K1HF-11", part: "B", type: "KHF" }, { time: "19:00", activity: "Unloading", part: "", type: "UNLOAD" }, { time: "08:00", activity: "Falsework", part: "A", type: "FW" }, { time: "11:00", activity: "LPS(14) \u2013 PA2", part: "A", type: "LPS" }],
+    7: [{ time: "07:30", activity: "6B-PCS5-B1", part: "A", type: "PCS" }, { time: "08:00", activity: "6B-PCS5-5", part: "A", type: "PCS" }, { time: "08:30", activity: "6B-PCS5-7", part: "A", type: "PCS" }, { time: "09:30", activity: "HNPK-5", part: "A", type: "HNPK" }, { time: "10:50", activity: "LPS", part: "A", type: "LPS" }, { time: "11:50", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "LPS (continued)", part: "A", type: "LPS" }, { time: "08:00", activity: "Falsework", part: "B", type: "FW" }, { time: "18:30", activity: "PCS(6) \u2013 YTC", part: "B", type: "PCS" }],
+    8: [{ time: "07:30", activity: "4R-PBU-3a", part: "A", type: "PBU" }, { time: "09:00", activity: "4R-PBU-3aX", part: "A", type: "PBU" }, { time: "10:30", activity: "5R-PBU-3aX", part: "A", type: "PBU" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "5R-PBU-3a", part: "A", type: "PBU" }, { time: "15:30", activity: "6B-KPH-41", part: "A", type: "KPH" }, { time: "16:50", activity: "PD-01", part: "A", type: "PD" }, { time: "17:10", activity: "1KPV-607", part: "A", type: "KPV" }, { time: "08:00", activity: "Falsework", part: "B", type: "FW" }],
+    9: [{ time: "07:30", activity: "6B-PCS5-1", part: "B", type: "PCS" }, { time: "08:00", activity: "6B-PCS5-A2", part: "B", type: "PCS" }, { time: "08:15", activity: "6B-PCS5-2", part: "B", type: "PCS" }, { time: "09:00", activity: "HNPK-4aX", part: "B", type: "HNPK" }, { time: "10:20", activity: "LPS", part: "B", type: "LPS" }, { time: "11:50", activity: "CORE CAGE CASTING", part: "A", type: "CAST" }, { time: "14:50", activity: "Lunch", part: "", type: "BREAK" }, { time: "08:00", activity: "Falsework", part: "B", type: "FW" }, { time: "18:30", activity: "PC KGW \u2013 PLANT2", part: "A", type: "KGW" }],
+    10: [{ time: "07:30", activity: "LPS", part: "B", type: "LPS" }, { time: "09:15", activity: "4R-PBU-3aX", part: "B", type: "PBU" }, { time: "10:45", activity: "5R-PBU-3a", part: "B", type: "PBU" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:30", activity: "5R-PBU-3a", part: "B", type: "PBU" }, { time: "16:30", activity: "LPS", part: "B", type: "LPS" }, { time: "17:30", activity: "6B-KPH-41X", part: "B", type: "KPH" }, { time: "18:30", activity: "PW(6) \u2013 YTC", part: "A", type: "PW" }],
+    11: [{ time: "07:30", activity: "5R-DPHS-2", part: "A", type: "DPHS" }, { time: "08:30", activity: "4R-SPHS-2", part: "A", type: "SPHS" }, { time: "09:30", activity: "4R-SPHS-2cX", part: "B", type: "SPHS" }, { time: "12:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "4B-KPH-41X", part: "B", type: "KPH" }, { time: "13:20", activity: "4B-KPH-41", part: "B", type: "KPH" }, { time: "16:00", activity: "1KPV-603a", part: "B", type: "KPV" }, { time: "17:50", activity: "Unloading", part: "", type: "UNLOAD" }, { time: "08:00", activity: "Falsework", part: "A", type: "FW" }, { time: "17:30", activity: "PW/SF \u2013 PLANT2", part: "A", type: "PW" }],
+    12: [{ time: "07:30", activity: "2K2F-602", part: "B", type: "K2F" }, { time: "08:30", activity: "3K2F-604", part: "B", type: "K2F" }, { time: "09:30", activity: "PT602", part: "B", type: "PT" }, { time: "10:30", activity: "PC1422X", part: "B", type: "PC" }, { time: "12:00", activity: "CORE CAGE CASTING", part: "B", type: "CAST" }, { time: "15:00", activity: "Lunch", part: "", type: "BREAK" }, { time: "13:00", activity: "SLAB CASTING", part: "A", type: "SLAB" }, { time: "10:00", activity: "PC-K1F(4) \u2013 HLBM", part: "A", type: "K1F" }, { time: "16:00", activity: "PW(6) \u2013 YTC", part: "B", type: "PW" }]
+  }
+};
+function buildItems(rawSched) {
+  const items = {};
+  Object.entries(rawSched).forEach(([blk, days]) => {
+    items[blk] = {};
+    Object.entries(days).forEach(([day, arr]) => {
+      items[blk][day] = arr.map((a, i) => __spreadProps(__spreadValues({}, a), {
+        id: `${blk}-d${day}-${i}`,
+        day: parseInt(day),
+        status: "pending"
+      }));
+    });
+  });
+  return items;
+}
+function TaktPlan() {
+  var _a, _b, _c;
+  const [block, setBlock] = useState("404B");
+  const [filterPart, setFP] = useState("ALL");
+  const [filterType, setFT] = useState("ALL");
+  const [expandedHours, setExpandedHours] = useState({});
+  const [expandedDays, setExpandedDays] = useState({});
+  const [allItems, setAllItems] = useState(() => buildItems(RAW_SCHEDULE));
+  const [statusMenu, setStatusMenu] = useState(null);
+  const [delayModal, setDelayModal] = useState(null);
+  const [dashOpen, setDashOpen] = useState(false);
+  const [aiAdvice, setAiAdvice] = useState({});
+  const [resetConfirm, setResetConfirm] = useState(false);
+  const [dragItem, setDragItem] = useState(null);
+  const [dragOver, setDragOver] = useState(null);
+  const [dragPos, setDragPos] = useState({ x: 0, y: 0 });
+  const [toast, setToast] = useState(null);
+  const menuRef = useRef(null);
+  const importRef = useRef(null);
+  const [calOpen, setCalOpen] = useState(false);
+  const [blockDateInput, setBlockDateInput] = useState({ "404B": "", "406A": "", "406B": "" });
+  const [blockDateApplied, setBlockDateApplied] = useState({ "404B": "", "406A": "", "406B": "" });
+  const [holidays, setHolidays] = useState(SG_HOLIDAYS_DEFAULT);
+  const [newHolDate, setNewHolDate] = useState("");
+  const [newHolName, setNewHolName] = useState("");
+  const blockDayDates = useMemo(() => {
+    const r = {};
+    for (const blk of Object.keys(BLOCKS)) r[blk] = computeDayDates(blockDateApplied[blk], holidays);
+    return r;
+  }, [blockDateApplied, holidays]);
+  const blockDayDatesPreview = useMemo(() => {
+    const r = {};
+    for (const blk of Object.keys(BLOCKS)) r[blk] = computeDayDates(blockDateInput[blk], holidays);
+    return r;
+  }, [blockDateInput, holidays]);
+  const dayDates = blockDayDates[block];
+  const holidaySet = useMemo(() => new Set(holidays.map((h) => h.date)), [holidays]);
+  const applyCalendar = () => {
+    setBlockDateApplied(__spreadValues({}, blockDateInput));
+    setCalOpen(false);
+    const msgs = Object.entries(blockDateInput).filter(([, v]) => v).map(([blk, v]) => `${blk}: ${fmtFull(parseLocalDate(v))}`);
+    if (msgs.length) showToast(`Dates set \u2014 ${msgs.join(" \xB7 ")}`, "\u{1F4C5}");
+  };
+  const addHoliday = () => {
+    if (!newHolDate) return;
+    if (holidays.find((h) => h.date === newHolDate)) return;
+    setHolidays((p) => [...p, { date: newHolDate, name: newHolName || "Custom Holiday" }].sort((a, b) => a.date.localeCompare(b.date)));
+    setNewHolDate("");
+    setNewHolName("");
+  };
+  const removeHoliday = (date) => setHolidays((p) => p.filter((h) => h.date !== date));
+  const calDayRange = useMemo(() => {
+    if (!dayDates) return null;
+    return `${fmtFull(dayDates[1])} \u2192 ${fmtFull(dayDates[12])}`;
+  }, [dayDates]);
+  const holidaysInRange = useMemo(() => {
+    if (!dayDates) return [];
+    const start = dayDates[1], end = dayDates[12];
+    return holidays.filter((h) => {
+      const d = parseLocalDate(h.date);
+      return d >= start && d <= end;
+    });
+  }, [dayDates, holidays]);
+  const anyDateApplied = Object.values(blockDateApplied).some((v) => v);
+  const bd = BLOCKS[block];
+  const sched = allItems[block];
+  const showToast = (msg, icon = "\u2713") => {
+    setToast({ msg, icon });
+    setTimeout(() => setToast(null), 2500);
+  };
+  useEffect(() => {
+    if (!statusMenu) return;
+    const handler = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setStatusMenu(null);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [statusMenu]);
+  const openDelayModal = (item) => {
+    setStatusMenu(null);
+    setDelayModal({ item, selectedReason: null, customReason: "" });
+  };
+  const confirmDelay = () => {
+    var _a2;
+    if (!delayModal) return;
+    const reason = delayModal.customReason.trim() || ((_a2 = delayModal.selectedReason) == null ? void 0 : _a2.label) || null;
+    setStatus(delayModal.item, "delayed", reason);
+    setDelayModal(null);
+  };
+  const setStatus = (item, newStatus, delayReason) => {
+    setAllItems((prev) => {
+      let blkDays = __spreadValues({}, prev[block]);
+      if (newStatus === "delayed") {
+        blkDays[item.day] = (blkDays[item.day] || []).map(
+          (i) => i.id === item.id ? __spreadProps(__spreadValues({}, i), { status: "delayed", delayReason: delayReason || null, pushedToDay: item.day + 1, pushedCount: 1 }) : i
+        );
+        const nextDay = item.day + 1;
+        if (nextDay <= 12) {
+          const destNonBreak = [...blkDays[nextDay] || []].filter((i) => i.type !== "BREAK").sort((a, b) => toMin(a.time) - toMin(b.time));
+          const slotMin = destNonBreak.length ? toMin(destNonBreak[0].time) : toMin("07:30");
+          const hh = Math.floor(slotMin / 60);
+          const mm = slotMin % 60;
+          const newTime = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+          const pushedItem = __spreadProps(__spreadValues({}, item), {
+            day: nextDay,
+            time: newTime,
+            status: "pending",
+            pushedFromDay: item.day,
+            pushedFromActivity: item.activity,
+            delayReason: delayReason || null,
+            id: item.id + `_pushed_d${nextDay}`
+          });
+          blkDays[nextDay] = [pushedItem, ...blkDays[nextDay] || []].sort((a, b) => toMin(a.time) - toMin(b.time));
+        }
+      } else {
+        blkDays[item.day] = (blkDays[item.day] || []).map(
+          (i) => i.id === item.id ? __spreadProps(__spreadValues({}, i), { status: newStatus, pushedToDay: void 0, pushedCount: void 0 }) : i
+        );
+        if (item.pushedToDay && blkDays[item.pushedToDay]) {
+          const pushedCopyId = item.id + `_pushed_d${item.pushedToDay}`;
+          blkDays[item.pushedToDay] = blkDays[item.pushedToDay].filter((i) => i.id !== pushedCopyId);
+        }
+      }
+      return __spreadProps(__spreadValues({}, prev), { [block]: blkDays });
+    });
+    setStatusMenu(null);
+    const icon = newStatus === "hoisted" ? "\u{1F3D7}" : newStatus === "missed" ? "\u2715" : "\u26A0";
+    const note = newStatus === "delayed" ? ` \xB7 copy pushed to Day ${item.day + 1} to be completed` : (newStatus === "hoisted" || newStatus === "pending") && item.pushedToDay ? ` \xB7 rescheduled copy removed from Day ${item.pushedToDay}` : "";
+    showToast(`${item.activity} \u2192 ${STATUS_CONFIG[newStatus].label}${note}`, icon);
+  };
+  const onDragStart = (e, item) => {
+    setDragItem(item);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", item.id);
+    const ghost = document.createElement("div");
+    ghost.style.position = "absolute";
+    ghost.style.top = "-999px";
+    document.body.appendChild(ghost);
+    e.dataTransfer.setDragImage(ghost, 0, 0);
+    setTimeout(() => document.body.removeChild(ghost), 0);
+  };
+  const onDragEnd = () => {
+    setDragItem(null);
+    setDragOver(null);
+  };
+  const onDragOver = (e, day, hour) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setDragOver({ day, hour });
+    setDragPos({ x: e.clientX, y: e.clientY });
+  };
+  const onDragLeave = () => setDragOver(null);
+  const onDrop = (e, targetDay, targetHour) => {
+    e.preventDefault();
+    if (!dragItem) return;
+    if (targetDay <= dragItem.day) {
+      showToast("Can only move to a future day!", "\u2717");
+      setDragItem(null);
+      setDragOver(null);
+      return;
+    }
+    setAllItems((prev) => {
+      const blkDays = __spreadValues({}, prev[block]);
+      blkDays[dragItem.day] = (blkDays[dragItem.day] || []).filter((i) => i.id !== dragItem.id);
+      const destList = (blkDays[targetDay] || []).filter((i) => i.type !== "BREAK").sort((a, b) => toMin(a.time) - toMin(b.time));
+      const slotMin = destList.length ? toMin(destList[0].time) : toMin("07:30");
+      const h = Math.floor(slotMin / 60);
+      const m = slotMin % 60;
+      const newTime = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+      const newItem = __spreadProps(__spreadValues({}, dragItem), { day: targetDay, time: newTime, status: "pending", id: dragItem.id + `_mv${targetDay}` });
+      blkDays[targetDay] = [newItem, ...(blkDays[targetDay] || []).filter((i) => i.id !== newItem.id)].sort((a, b) => toMin(a.time) - toMin(b.time));
+      return __spreadProps(__spreadValues({}, prev), { [block]: blkDays });
+    });
+    showToast(`${dragItem.activity} \u2192 Day ${targetDay} (placed at start of day sequence)`, "\u{1F4C5}");
+    setDragItem(null);
+    setDragOver(null);
+  };
+  const STATUS_CYCLE = ["pending", "hoisted", "delayed", "missed"];
+  const cycleStatus = (e, item) => {
+    e.stopPropagation();
+    const idx = STATUS_CYCLE.indexOf(item.status || "pending");
+    const next = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
+    if (next === "delayed") {
+      openDelayModal(item);
+    } else setStatus(item, next);
+  };
+  const matrix = useMemo(() => {
+    const m = {};
+    HOURS.forEach((h) => {
+      m[h] = {};
+      for (let d = 1; d <= 12; d++) {
+        m[h][d] = (sched[d] || []).filter((i) => {
+          const hh = parseInt(i.time.split(":")[0]);
+          if (hh !== h) return false;
+          if (filterType !== "ALL" && i.type !== filterType) return false;
+          if (filterPart === "A" && i.part !== "A") return false;
+          if (filterPart === "B" && i.part !== "B") return false;
+          return true;
+        }).sort((a, b) => toMin(a.time) - toMin(b.time));
+      }
+    });
+    return m;
+  }, [sched, filterType, filterPart]);
+  const usedTypes = useMemo(() => {
+    const s = /* @__PURE__ */ new Set();
+    Object.values(sched).forEach((d) => d.forEach((i) => {
+      if (i.type !== "BREAK") s.add(i.type);
+    }));
+    return [...s].sort();
+  }, [sched]);
+  const dayStats = useMemo(() => {
+    const out = {};
+    for (let d = 1; d <= 12; d++) {
+      const items = (sched[d] || []).filter((i) => i.type !== "BREAK" && !i.pushedFromDay);
+      const rescheduled = (sched[d] || []).filter((i) => i.type !== "BREAK" && !!i.pushedFromDay);
+      const total = items.length;
+      const hoisted = items.filter((i) => i.status === "hoisted").length;
+      const delayed = items.filter((i) => i.status === "delayed").length;
+      const missed = items.filter((i) => i.status === "missed").length;
+      const pending = total - hoisted - delayed - missed;
+      const pct = total > 0 ? Math.round(hoisted / total * 100) : 0;
+      const anyActioned = hoisted + delayed + missed > 0;
+      out[d] = { total, hoisted, delayed, missed, pending, pct, anyActioned, rescheduled: rescheduled.length };
+    }
+    return out;
+  }, [sched]);
+  const toggleHour = (h) => setExpandedHours((p) => __spreadProps(__spreadValues({}, p), { [h]: !p[h] }));
+  const toggleDay = (d) => setExpandedDays((p) => __spreadProps(__spreadValues({}, p), { [d]: !p[d] }));
+  const expandAllHours = () => {
+    const o = {};
+    HOURS.forEach((h) => o[h] = true);
+    setExpandedHours(o);
+  };
+  const collapseAllHours = () => setExpandedHours({});
+  const expandAllDays = () => {
+    const o = {};
+    for (let d = 1; d <= 12; d++) o[d] = true;
+    setExpandedDays(o);
+  };
+  const collapseAllDays = () => setExpandedDays({});
+  const btnCls = (active, col) => {
+    if (!active) return "btn";
+    if (col === "#3b82f6" || col === "blue") return "btn active-blue";
+    if (col === "#10b981" || col === "green") return "btn active-green";
+    if (col === "#f59e0b" || col === "amber") return "btn active-amber";
+    return "btn active-blue";
+  };
+  const openStatusMenu = (e, item) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget ? e.currentTarget.getBoundingClientRect() : null;
+    setStatusMenu({ item, x: e.clientX, y: e.clientY });
+  };
+  const globalStats = useMemo(() => {
+    let hoisted = 0, delayed = 0, missed = 0, total = 0;
+    Object.values(sched).forEach((arr) => arr.forEach((i) => {
+      if (i.type === "BREAK") return;
+      total++;
+      if (i.status === "hoisted") hoisted++;
+      if (i.status === "delayed") delayed++;
+      if (i.status === "missed") missed++;
+    }));
+    return { hoisted, delayed, missed, total, pending: total - hoisted - delayed - missed };
+  }, [sched]);
+  const dashStats = useMemo(() => {
+    const ppcByDay = Array.from({ length: 12 }, (_, i) => {
+      const d = i + 1;
+      let tot = 0, hoi = 0;
+      Object.values(allItems).forEach((blkDays) => {
+        const items = (blkDays[d] || []).filter((i2) => i2.type !== "BREAK" && !i2.pushedFromDay);
+        tot += items.length;
+        hoi += items.filter((i2) => i2.status === "hoisted").length;
+      });
+      return { day: d, total: tot, hoisted: hoi, pct: tot > 0 ? Math.round(hoi / tot * 100) : null };
+    });
+    const reasonMap = {};
+    Object.values(allItems).forEach((blkDays) => {
+      Object.values(blkDays).forEach((arr) => {
+        arr.forEach((item) => {
+          if (item.status === "delayed" && item.delayReason) {
+            const key = item.delayReason;
+            if (!reasonMap[key]) reasonMap[key] = { label: key, count: 0, items: [] };
+            reasonMap[key].count++;
+            reasonMap[key].items.push(item);
+          }
+          if (item.status === "delayed" && !item.delayReason) {
+            const key = "Unspecified";
+            if (!reasonMap[key]) reasonMap[key] = { label: key, count: 0, items: [] };
+            reasonMap[key].count++;
+            reasonMap[key].items.push(item);
+          }
+        });
+      });
+    });
+    const reasons = Object.values(reasonMap).sort((a, b) => b.count - a.count);
+    const totalDelayed = reasons.reduce((s, r) => s + r.count, 0);
+    const totH = ppcByDay.reduce((s, d) => s + (d.hoisted || 0), 0);
+    const totT = ppcByDay.reduce((s, d) => s + (d.total || 0), 0);
+    const overallPPC = totT > 0 ? Math.round(totH / totT * 100) : 0;
+    return { ppcByDay, reasons, totalDelayed, overallPPC, totH, totT };
+  }, [allItems]);
+  const exportStatus = () => {
+    const wb = XLSX.utils.book_new();
+    const summaryRows = [];
+    summaryRows.push(["Block", "Day", "Time", "Activity", "Part", "Type", "Status", "Delay Reason", "Rescheduled From Day", "Pushed To Day"]);
+    Object.entries(allItems).forEach(([blk, days]) => {
+      Object.entries(days).forEach(([day, items]) => {
+        items.forEach((item) => {
+          if (item.type === "BREAK") return;
+          summaryRows.push([
+            blk,
+            item.day,
+            item.time,
+            item.activity,
+            item.part || "",
+            item.type,
+            item.status || "pending",
+            item.delayReason || "",
+            item.pushedFromDay || "",
+            item.pushedToDay || ""
+          ]);
+        });
+      });
+    });
+    const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+    wsSummary["!cols"] = [10, 6, 8, 30, 6, 10, 12, 35, 18, 14].map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, wsSummary, "Status Summary");
+    const ppcRows = [["Day", "Block 404B Planned", "404B Hoisted", "404B PPC%", "Block 406A Planned", "406A Hoisted", "406A PPC%", "Block 406B Planned", "406B Hoisted", "406B PPC%", "All Blocks PPC%"]];
+    for (let d = 1; d <= 12; d++) {
+      const row = [d];
+      let totAll = 0, hoiAll = 0;
+      ["404B", "406A", "406B"].forEach((blk) => {
+        const items = (allItems[blk][d] || []).filter((i) => i.type !== "BREAK" && !i.pushedFromDay);
+        const tot = items.length;
+        const hoi = items.filter((i) => i.status === "hoisted").length;
+        const pct = tot > 0 ? Math.round(hoi / tot * 100) : "";
+        row.push(tot, hoi, pct === "" ? "" : pct + "%");
+        totAll += tot;
+        hoiAll += hoi;
+      });
+      row.push(totAll > 0 ? Math.round(hoiAll / totAll * 100) + "%" : "");
+      ppcRows.push(row);
+    }
+    const wsPPC = XLSX.utils.aoa_to_sheet(ppcRows);
+    wsPPC["!cols"] = [6, 16, 14, 10, 16, 14, 10, 16, 14, 10, 14].map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, wsPPC, "PPC by Day");
+    const reasonMap = {};
+    Object.entries(allItems).forEach(([blk, days]) => {
+      Object.values(days).forEach((arr) => {
+        arr.forEach((item) => {
+          if (item.status !== "delayed") return;
+          const key = item.delayReason || "Unspecified";
+          if (!reasonMap[key]) reasonMap[key] = { count: 0, blocks: /* @__PURE__ */ new Set(), activities: [] };
+          reasonMap[key].count++;
+          reasonMap[key].blocks.add(blk);
+          reasonMap[key].activities.push(`${blk} D${item.day} ${item.activity}`);
+        });
+      });
+    });
+    const totalDel = Object.values(reasonMap).reduce((s, r) => s + r.count, 0);
+    const delRows = [["Delay Reason", "Count", "% of Delays", "Blocks Affected", "Activities"]];
+    Object.entries(reasonMap).sort((a, b) => b[1].count - a[1].count).forEach(([reason, r]) => {
+      delRows.push([
+        reason,
+        r.count,
+        totalDel > 0 ? Math.round(r.count / totalDel * 100) + "%" : "0%",
+        [...r.blocks].join(", "),
+        r.activities.join(" | ")
+      ]);
+    });
+    const wsDelay = XLSX.utils.aoa_to_sheet(delRows);
+    wsDelay["!cols"] = [30, 8, 12, 20, 80].map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, wsDelay, "Delay Reasons");
+    const reschedRows = [["Original Block", "Original Day", "Activity", "Part", "Type", "Rescheduled To Day", "Rescheduled Time", "Status", "Delay Reason"]];
+    Object.entries(allItems).forEach(([blk, days]) => {
+      Object.values(days).forEach((arr) => {
+        arr.forEach((item) => {
+          if (!item.pushedFromDay) return;
+          reschedRows.push([blk, item.pushedFromDay, item.activity, item.part || "", item.type, item.day, item.time, item.status, item.delayReason || ""]);
+        });
+      });
+    });
+    const wsResched = XLSX.utils.aoa_to_sheet(reschedRows);
+    wsResched["!cols"] = [14, 13, 30, 6, 10, 16, 16, 12, 30].map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, wsResched, "Rescheduled");
+    const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `TAKTPLAN-Status-${date}.xlsx`);
+    showToast("Excel exported \u2014 4 sheets", "\u{1F4BE}");
+  };
+  const importStatus = (e) => {
+    var _a2;
+    const file = (_a2 = e.target.files) == null ? void 0 : _a2[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const wb = XLSX.read(ev.target.result, { type: "array" });
+        const ws = wb.Sheets["Status Summary"];
+        if (!ws) throw new Error("Missing 'Status Summary' sheet");
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
+        if (rows.length < 2) throw new Error("No data rows");
+        const importMap = {};
+        const pushedRows = [];
+        rows.slice(1).forEach((row) => {
+          const blk = String(row[0] || "").trim();
+          const day = parseInt(row[1]) || 0;
+          const time = String(row[2] || "").trim();
+          const activity = String(row[3] || "").trim();
+          const part = String(row[4] || "").trim();
+          const type = String(row[5] || "").trim();
+          const status = String(row[6] || "pending").trim();
+          const delayReason = String(row[7] || "").trim() || null;
+          const pushedFromDay = parseInt(row[8]) || null;
+          const pushedToDay = parseInt(row[9]) || null;
+          if (!blk || !activity) return;
+          const key = `${blk}||${activity}||${day}||${time}`;
+          importMap[key] = { status, delayReason, pushedFromDay, pushedToDay, blk, day, time, activity, part, type };
+          if (pushedFromDay) pushedRows.push({ status, delayReason, pushedFromDay, pushedToDay, blk, day, time, activity, part, type });
+        });
+        setAllItems((prev) => {
+          const merged = {};
+          Object.entries(prev).forEach(([blk, days]) => {
+            const mergedDays = {};
+            Object.entries(days).forEach(([dayStr, items]) => {
+              const updated = items.map((item) => {
+                const key = `${blk}||${item.activity}||${item.day}||${item.time}`;
+                const imp = importMap[key];
+                if (!imp) return item;
+                return __spreadProps(__spreadValues({}, item), {
+                  status: imp.status,
+                  delayReason: imp.delayReason,
+                  pushedToDay: imp.pushedToDay
+                });
+              });
+              mergedDays[dayStr] = updated;
+            });
+            pushedRows.filter((r) => r.blk === blk).forEach((r) => {
+              const targetDay = String(r.day);
+              const alreadyExists = (mergedDays[targetDay] || []).some((i) => i.activity === r.activity && i.pushedFromDay === r.pushedFromDay);
+              if (!alreadyExists) {
+                const base = Object.values(mergedDays).flat().find((i) => i.activity === r.activity && !i.pushedFromDay);
+                if (base) {
+                  const pushed = __spreadProps(__spreadValues({}, base), {
+                    id: base.id + `_pushed_d${r.day}`,
+                    day: r.day,
+                    time: r.time,
+                    status: r.status,
+                    delayReason: r.delayReason,
+                    pushedFromDay: r.pushedFromDay,
+                    pushedFromActivity: r.activity
+                  });
+                  if (!mergedDays[targetDay]) mergedDays[targetDay] = [];
+                  mergedDays[targetDay] = [...mergedDays[targetDay], pushed].sort((a, b) => toMin(a.time) - toMin(b.time));
+                }
+              }
+            });
+            merged[blk] = mergedDays;
+          });
+          return merged;
+        });
+        let count = rows.length - 1;
+        showToast(`Imported ${count} activities from Excel`, "\u{1F4C2}");
+      } catch (err) {
+        showToast(`Import failed: ${err.message}`, "\u2717");
+      }
+    };
+    reader.readAsArrayBuffer(file);
+    e.target.value = "";
+  };
+  const resetAll = () => {
+    setAllItems(buildItems(RAW_SCHEDULE));
+    setBlockDateApplied({ "404B": "", "406A": "", "406B": "" });
+    setBlockDateInput({ "404B": "", "406A": "", "406B": "" });
+    setAiAdvice({});
+    setResetConfirm(false);
+    showToast("All statuses reset to original", "\u21BA");
+  };
+  const fetchAiAdvice = async (reason) => {
+    var _a2;
+    if ((_a2 = aiAdvice[reason]) == null ? void 0 : _a2.corrective) return;
+    setAiAdvice((p) => __spreadProps(__spreadValues({}, p), { [reason]: { loading: true } }));
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1e3,
+          system: `You are a construction planning expert specialising in precast concrete erection and tower crane operations on high-rise residential projects in Singapore.
+Respond ONLY with a valid JSON object \u2014 no markdown, no backticks, no preamble.
+Format exactly:
+{"corrective":["action1","action2","action3","action4"],"preventive":["action1","action2","action3","action4"]}
+Each action: single concise sentence max 15 words, specific and actionable for a site team.`,
+          messages: [{ role: "user", content: `Delay reason: "${reason}". Give 4 corrective actions (immediate recovery steps) and 4 preventive actions (stop recurrence).` }]
+        })
+      });
+      const data = await res.json();
+      const text = (data.content || []).map((c) => c.text || "").join("");
+      const clean = text.replace(/```json|```/g, "").trim();
+      const parsed = JSON.parse(clean);
+      setAiAdvice((p) => __spreadProps(__spreadValues({}, p), { [reason]: { loading: false, corrective: parsed.corrective || [], preventive: parsed.preventive || [] } }));
+    } catch (e) {
+      setAiAdvice((p) => __spreadProps(__spreadValues({}, p), { [reason]: { loading: false, error: true, corrective: [], preventive: [] } }));
+    }
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "'Barlow Condensed',sans-serif", background: "#05080f", minHeight: "100vh", color: "#94a3b8" } }, dashOpen && (() => {
+    const { ppcByDay, reasons, totalDelayed, overallPPC, totH, totT } = dashStats;
+    const maxPct = 100;
+    const TARGET_PPC = 80;
+    return /* @__PURE__ */ React.createElement("div", { className: "dash-overlay" }, /* @__PURE__ */ React.createElement("div", { className: "dash-wrap" }, /* @__PURE__ */ React.createElement("div", { className: "dash-header" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "tb-eyebrow", style: { marginBottom: 4 } }, "AWC Construction \xB7 Precast Schedule \xB7 Real-Time Analytics"), /* @__PURE__ */ React.createElement("div", { className: "dash-title" }, "\u{1F4CA} PPC Dashboard ", /* @__PURE__ */ React.createElement("em", null, "\u2014"), " Percent Plan Complete")), /* @__PURE__ */ React.createElement("button", { className: "dash-close", onClick: () => setDashOpen(false) }, "\u2715 Close Dashboard")), /* @__PURE__ */ React.createElement("div", { className: "dash-kpis" }, [
+      { label: "Overall PPC", value: `${overallPPC}%`, sub: `${totH} hoisted of ${totT} planned`, color: overallPPC >= 80 ? "#22c55e" : overallPPC >= 50 ? "#f59e0b" : "#ef4444" },
+      { label: "Total Delayed", value: totalDelayed, sub: "activities with delay reason", color: "#ef4444" },
+      { label: "Total Hoisted", value: totH, sub: "components completed", color: "#22c55e" },
+      { label: "Delay Categories", value: reasons.length, sub: "distinct delay reasons logged", color: "#f59e0b" }
+    ].map((k, i) => /* @__PURE__ */ React.createElement("div", { key: i, className: "dash-kpi", style: { borderColor: k.color + "33" } }, /* @__PURE__ */ React.createElement("div", { className: "dash-kpi-label" }, k.label), /* @__PURE__ */ React.createElement("div", { className: "dash-kpi-value", style: { color: k.color } }, k.value), /* @__PURE__ */ React.createElement("div", { className: "dash-kpi-sub" }, k.sub)))), /* @__PURE__ */ React.createElement("div", { className: "dash-section" }, /* @__PURE__ */ React.createElement("div", { className: "dash-section-title" }, "Daily PPC Trend \u2014 All Blocks"), /* @__PURE__ */ React.createElement("div", { style: { background: "#060c18", border: "1px solid #0d1e35", borderRadius: 3, padding: "20px 16px 10px", position: "relative" } }, [0, 25, 50, 75, 100].map((v) => /* @__PURE__ */ React.createElement("div", { key: v, style: {
+      position: "absolute",
+      left: 0,
+      bottom: `calc(${v}% * 0.72 + 28px)`,
+      fontSize: 7,
+      color: "#1e3a5f",
+      fontFamily: "'Share Tech Mono',monospace",
+      transform: "translateY(50%)",
+      paddingLeft: 4
+    } }, v, "%")), /* @__PURE__ */ React.createElement("div", { style: {
+      position: "absolute",
+      right: 16,
+      bottom: `calc(${TARGET_PPC}% * 0.72 + 28px)`,
+      fontSize: 7,
+      color: "#3b82f666",
+      fontFamily: "'Share Tech Mono',monospace",
+      transform: "translateY(50%)"
+    } }, "TARGET ", TARGET_PPC, "%"), /* @__PURE__ */ React.createElement("div", { className: "ppc-chart", style: { marginLeft: 28 } }, ppcByDay.map((d) => {
+      var _a2;
+      const pct = (_a2 = d.pct) != null ? _a2 : 0;
+      const hasData = d.total > 0;
+      const col = pct === 100 ? "#22c55e" : pct >= 80 ? "#34d399" : pct >= 50 ? "#f59e0b" : pct > 0 ? "#ef4444" : "#1e3a5f";
+      const barH = hasData ? `${pct}%` : "3px";
+      const targetH = `${TARGET_PPC}%`;
+      return /* @__PURE__ */ React.createElement("div", { key: d.day, className: "ppc-bar-wrap" }, /* @__PURE__ */ React.createElement("div", { className: "ppc-bar-outer" }, /* @__PURE__ */ React.createElement("div", { className: "ppc-target-line", style: { bottom: targetH } }), hasData && /* @__PURE__ */ React.createElement(
+        "div",
+        {
+          className: "ppc-bar-inner",
+          style: {
+            height: barH,
+            background: pct === 100 ? "linear-gradient(180deg,#16a34a,#22c55e)" : pct >= 80 ? "linear-gradient(180deg,#059669,#34d399)" : pct >= 50 ? "linear-gradient(180deg,#b45309,#f59e0b)" : "linear-gradient(180deg,#991b1b,#ef4444)"
+          }
+        },
+        hasData && /* @__PURE__ */ React.createElement("span", { className: "ppc-bar-pct", style: { color: col } }, pct, "%")
+      )), /* @__PURE__ */ React.createElement("div", { className: "ppc-bar-day" }, "D", d.day), /* @__PURE__ */ React.createElement("div", { className: "ppc-bar-label", style: { color: "#334155", fontSize: 7 } }, hasData ? `${d.hoisted}/${d.total}` : "\u2014"));
+    })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10, paddingLeft: 28, display: "flex", gap: 16, flexWrap: "wrap" } }, [
+      { col: "#22c55e", label: "100% Complete" },
+      { col: "#34d399", label: "\u226580% (On-track)" },
+      { col: "#f59e0b", label: "50\u201379% (At-risk)" },
+      { col: "#ef4444", label: "<50% (Critical)" },
+      { col: "#3b82f666", label: "Target (80%)", "border": "dashed" }
+    ].map((l, i) => /* @__PURE__ */ React.createElement("div", { key: i, style: { display: "flex", alignItems: "center", gap: 5, fontSize: 9, color: "#475569" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 12, height: l.border ? "0" : 6, borderRadius: 1, background: l.border ? "none" : l.col, borderTop: l.border ? `1px ${l.border} ${l.col}` : "none" } }), l.label))))), /* @__PURE__ */ React.createElement("div", { className: "dash-section" }, /* @__PURE__ */ React.createElement("div", { className: "dash-section-title" }, "Delay Reasons \u2014 Pareto Analysis + AI Corrective & Preventive Actions"), reasons.length === 0 ? /* @__PURE__ */ React.createElement("div", { style: {
+      padding: "30px",
+      textAlign: "center",
+      background: "#060c18",
+      border: "1px solid #0d1e35",
+      borderRadius: 3,
+      fontFamily: "'Share Tech Mono',monospace",
+      fontSize: 10,
+      color: "#1e3a5f"
+    } }, "No delayed activities with reasons recorded yet.", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 9, opacity: 0.6 } }, "Mark activities as \u26A0 DELAYED and select a reason to populate this chart.")) : /* @__PURE__ */ React.createElement("div", { className: "pareto-wrap" }, reasons.map((r, i) => {
+      const pct = totalDelayed > 0 ? Math.round(r.count / totalDelayed * 100) : 0;
+      const cumulativePct = reasons.slice(0, i + 1).reduce((s, x) => s + Math.round(x.count / totalDelayed * 100), 0);
+      const adv = aiAdvice[r.label];
+      const isOpen = !!adv;
+      const preset = DELAY_REASONS.find((d) => d.label === r.label);
+      const icon = (preset == null ? void 0 : preset.icon) || "\u26A0";
+      return /* @__PURE__ */ React.createElement("div", { key: r.label }, /* @__PURE__ */ React.createElement(
+        "div",
+        {
+          className: `pareto-row${isOpen ? " expanded" : ""}`,
+          onClick: () => {
+            if (!isOpen) fetchAiAdvice(r.label);
+            else setAiAdvice((p) => {
+              const n = __spreadValues({}, p);
+              delete n[r.label];
+              return n;
+            });
+          }
+        },
+        /* @__PURE__ */ React.createElement("div", { className: "pareto-label" }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14 } }, icon), /* @__PURE__ */ React.createElement("span", null, r.label)),
+        /* @__PURE__ */ React.createElement("div", { className: "pareto-bar-wrap" }, /* @__PURE__ */ React.createElement("div", { className: "pareto-bar-fill", style: { width: `${pct}%` } })),
+        /* @__PURE__ */ React.createElement("div", { className: "pareto-count" }, r.count),
+        /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 } }, /* @__PURE__ */ React.createElement("span", { className: "pareto-pct" }, pct, "% of delays"), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 8, color: "#1e3a5f", fontFamily: "'Share Tech Mono',monospace" } }, "cum. ", cumulativePct, "%"), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 8, color: isOpen ? "#3b82f6" : "#1e3a5f", fontFamily: "'Share Tech Mono',monospace" } }, isOpen ? "\u25B2 hide" : "\u25BC AI advice"))
+      ), isOpen && /* @__PURE__ */ React.createElement("div", { style: { background: "#08101e", border: "1px solid #1e3a5f", borderTop: "none", borderRadius: "0 0 3px 3px", marginTop: 0 } }, adv.loading ? /* @__PURE__ */ React.createElement("div", { className: "ai-loading" }, /* @__PURE__ */ React.createElement("span", null, "\u25CC"), ' Generating corrective & preventive actions for "', r.label, '"\u2026') : adv.error ? /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 14px", fontSize: 10, color: "#475569", fontFamily: "'Share Tech Mono',monospace" } }, "\u26A0 Could not load AI advice. Check network connection.") : /* @__PURE__ */ React.createElement("div", { className: "ai-panel" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "ai-col-title", style: { color: "#ef444488" } }, "\u{1F527} Corrective Actions", /* @__PURE__ */ React.createElement("span", { style: { color: "#334155", fontWeight: 400, marginLeft: 6 } }, "\u2014 immediate recovery")), (adv.corrective || []).map((a, ii) => /* @__PURE__ */ React.createElement("div", { key: ii, className: "ai-action" }, /* @__PURE__ */ React.createElement("div", { className: "ai-action-num", style: { background: "rgba(239,68,68,.15)", color: "#ef4444" } }, ii + 1), /* @__PURE__ */ React.createElement("span", null, a)))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "ai-col-title", style: { color: "#22c55e88" } }, "\u{1F6E1} Preventive Actions", /* @__PURE__ */ React.createElement("span", { style: { color: "#334155", fontWeight: 400, marginLeft: 6 } }, "\u2014 stop recurrence")), (adv.preventive || []).map((a, ii) => /* @__PURE__ */ React.createElement("div", { key: ii, className: "ai-action" }, /* @__PURE__ */ React.createElement("div", { className: "ai-action-num", style: { background: "rgba(34,197,94,.12)", color: "#22c55e" } }, ii + 1), /* @__PURE__ */ React.createElement("span", null, a)))))));
+    }), /* @__PURE__ */ React.createElement("div", { style: {
+      marginTop: 8,
+      padding: "8px 12px",
+      borderRadius: 2,
+      background: "#060c18",
+      border: "1px solid #0d1e35",
+      fontSize: 9,
+      color: "#334155",
+      fontFamily: "'Share Tech Mono',monospace",
+      display: "flex",
+      gap: 16,
+      flexWrap: "wrap"
+    } }, /* @__PURE__ */ React.createElement("span", null, "TOP ", Math.min(3, reasons.length), " REASONS ACCOUNT FOR ", reasons.slice(0, 3).reduce((s, r) => s + Math.round(r.count / totalDelayed * 100), 0), "% OF ALL DELAYS"), /* @__PURE__ */ React.createElement("span", null, "TOTAL DELAYED ACTIVITIES: ", totalDelayed), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", color: "#1e3a5f" } }, "CLICK ANY ROW FOR AI-POWERED ADVICE \u25BC")))), /* @__PURE__ */ React.createElement("div", { className: "dash-section" }, /* @__PURE__ */ React.createElement("div", { className: "dash-section-title" }, "PPC by Block"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10 } }, Object.entries(BLOCKS).map(([k, b]) => {
+      const dd = allItems[k];
+      const allAct = Object.values(dd).flat().filter((i) => i.type !== "BREAK" && !i.pushedFromDay);
+      const tot = allAct.length;
+      const hoi = allAct.filter((i) => i.status === "hoisted").length;
+      const del = allAct.filter((i) => i.status === "delayed").length;
+      const mis = allAct.filter((i) => i.status === "missed").length;
+      const pct = tot > 0 ? Math.round(hoi / tot * 100) : 0;
+      const col = pct >= 80 ? "#22c55e" : pct >= 50 ? "#f59e0b" : pct > 0 ? "#ef4444" : b.color;
+      return /* @__PURE__ */ React.createElement("div", { key: k, style: { background: "#060c18", border: `1px solid ${b.color}33`, borderRadius: 3, padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "'Share Tech Mono',monospace", fontSize: 8, color: b.color, letterSpacing: ".15em", marginBottom: 6 } }, b.label.toUpperCase()), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 32, fontWeight: 900, color: col, fontFamily: "'Barlow Condensed',sans-serif", lineHeight: 1 } }, pct, "%"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6, height: 5, background: "#0d1e35", borderRadius: 2, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { height: "100%", width: `${pct}%`, background: `linear-gradient(90deg,${col}88,${col})`, borderRadius: 2, transition: "width .5s" } })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3, fontFamily: "'Share Tech Mono',monospace", fontSize: 8 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "#475569" } }, "Plan: ", /* @__PURE__ */ React.createElement("strong", { style: { color: "#64748b" } }, tot)), /* @__PURE__ */ React.createElement("span", { style: { color: "#22c55e88" } }, "Hoisted: ", /* @__PURE__ */ React.createElement("strong", { style: { color: "#22c55e" } }, hoi)), /* @__PURE__ */ React.createElement("span", { style: { color: "#ef444488" } }, "Delayed: ", /* @__PURE__ */ React.createElement("strong", { style: { color: "#ef4444" } }, del)), /* @__PURE__ */ React.createElement("span", { style: { color: "#f9731688" } }, "Missed: ", /* @__PURE__ */ React.createElement("strong", { style: { color: "#f97316" } }, mis))));
+    })))));
+  })(), /* @__PURE__ */ React.createElement("div", { className: "topbar" }, /* @__PURE__ */ React.createElement("div", { className: "tb-left" }, /* @__PURE__ */ React.createElement("div", { className: "tb-eyebrow" }, "AWC Construction \xB7 Precast Schedule \xB7 Live Status Board"), /* @__PURE__ */ React.createElement("div", { className: "tb-title" }, "\u25C8 TAKT PLAN ", /* @__PURE__ */ React.createElement("em", null, "\u2014"), " Time-Location Matrix")), /* @__PURE__ */ React.createElement("div", { className: "tb-right" }, /* @__PURE__ */ React.createElement("span", { className: "status-badge badge-hoisted" }, "\u{1F3D7} ", globalStats.hoisted, " Hoisted"), /* @__PURE__ */ React.createElement("span", { className: "status-badge badge-delayed" }, "\u26A0 ", globalStats.delayed, " Delayed"), globalStats.missed > 0 && /* @__PURE__ */ React.createElement("span", { className: "status-badge", style: { color: "#f97316", borderColor: "#f9731644", background: "rgba(249,115,22,.08)" } }, "\u2715 ", globalStats.missed, " Missed"), /* @__PURE__ */ React.createElement("span", { className: "status-badge badge-pending" }, "\u25CB ", globalStats.pending, " Pending"), /* @__PURE__ */ React.createElement("div", { style: { width: 1, height: 18, background: "#1e3a5f", margin: "0 2px" } }), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: expandAllHours }, "Exp. Hours"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: collapseAllHours }, "Col. Hours"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: expandAllDays }, "Exp. Days"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: collapseAllDays }, "Col. Days"), /* @__PURE__ */ React.createElement("div", { style: { width: 1, height: 18, background: "#1e3a5f", margin: "0 2px" } }), /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      className: dashOpen ? "btn active-blue" : "btn",
+      style: dashOpen ? { borderColor: "#3b82f6", color: "#60a5fa", background: "rgba(59,130,246,.18)", fontWeight: 800 } : {},
+      onClick: () => setDashOpen((p) => !p)
+    },
+    "\u{1F4CA} ",
+    dashOpen ? "Hide" : "PPC Dashboard"
+  ), /* @__PURE__ */ React.createElement("div", { style: { width: 1, height: 18, background: "#1e3a5f", margin: "0 2px" } }), /* @__PURE__ */ React.createElement("button", { className: "btn", style: { color: "#34d399", borderColor: "#34d39944" }, onClick: exportStatus, title: "Export all statuses to Excel (.xlsx) \u2014 4 sheets" }, "\u{1F4BE} Export XLS"), /* @__PURE__ */ React.createElement("button", { className: "btn", style: { color: "#60a5fa", borderColor: "#60a5fa44" }, onClick: () => {
+    var _a2;
+    return (_a2 = importRef.current) == null ? void 0 : _a2.click();
+  }, title: "Import status from previously exported Excel file" }, "\u{1F4C2} Import XLS"), /* @__PURE__ */ React.createElement("button", { className: "btn", style: { color: "#f97316", borderColor: "#f9731644" }, onClick: () => setResetConfirm(true), title: "Reset all statuses back to original (pending)" }, "\u21BA Reset"), /* @__PURE__ */ React.createElement("input", { ref: importRef, type: "file", accept: ".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", style: { display: "none" }, onChange: importStatus }))), /* @__PURE__ */ React.createElement("div", { className: "cal-strip" }, /* @__PURE__ */ React.createElement("span", { className: "cs-label" }, "SCHEDULE"), /* @__PURE__ */ React.createElement("button", { className: "cs-btn", onClick: () => {
+    setBlockDateInput(__spreadValues({}, blockDateApplied));
+    setCalOpen(true);
+  } }, "\u{1F4C5} ", anyDateApplied ? "Block Dates Set" : "Set Start Dates"), Object.entries(blockDateApplied).map(([blk, v]) => {
+    var _a2, _b2;
+    return v ? /* @__PURE__ */ React.createElement("span", { key: blk, className: "cs-block-date-badge" }, /* @__PURE__ */ React.createElement("span", { style: { color: (_b2 = (_a2 = BLOCKS[blk]) == null ? void 0 : _a2.color) != null ? _b2 : "#3b82f6", fontWeight: 700 } }, blk), " ", fmtFull(parseLocalDate(v))) : null;
+  }), dayDates && holidaysInRange.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "cs-sep" }), /* @__PURE__ */ React.createElement("span", { className: "cs-holiday-count" }, "\u2691 ", holidaysInRange.length, " holiday", holidaysInRange.length > 1 ? "s" : "", " in range")), !anyDateApplied && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 9, color: "#1e3a5f", fontFamily: "'Share Tech Mono',monospace", marginLeft: 4 } }, "\xB7 Set start dates per block to map calendar dates")), /* @__PURE__ */ React.createElement("div", { className: "controls" }, /* @__PURE__ */ React.createElement("span", { className: "ctrl-label" }, "Block"), Object.keys(BLOCKS).map((b) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: b,
+      className: block === b ? b === "404B" ? "btn active-blue" : b === "406A" ? "btn active-green" : "btn active-amber" : "btn",
+      style: block === b ? { borderColor: BLOCKS[b].color, color: BLOCKS[b].color, background: BLOCKS[b].color + "18" } : {},
+      onClick: () => {
+        setBlock(b);
+        setExpandedHours({});
+        setExpandedDays({});
+      }
+    },
+    b
+  )), /* @__PURE__ */ React.createElement("div", { className: "ctrl-sep" }), /* @__PURE__ */ React.createElement("span", { className: "ctrl-label" }, "Crane"), ["ALL", "A", "B"].map((p) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: p,
+      className: filterPart === p ? "btn active-blue" : "btn",
+      style: filterPart === p && p === "A" ? { borderColor: "#60a5fa", color: "#60a5fa", background: "#60a5fa18" } : filterPart === p && p === "B" ? { borderColor: "#f59e0b", color: "#f59e0b", background: "#f59e0b18" } : {},
+      onClick: () => setFP(p)
+    },
+    p === "ALL" ? "All" : p === "A" ? "Crane A" : "Crane B"
+  )), /* @__PURE__ */ React.createElement("div", { className: "ctrl-sep" }), /* @__PURE__ */ React.createElement("span", { className: "ctrl-label" }, "Type"), /* @__PURE__ */ React.createElement("select", { value: filterType, onChange: (e) => setFT(e.target.value), className: "ctrl-select" }, /* @__PURE__ */ React.createElement("option", { value: "ALL" }, "All Types"), usedTypes.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, T(t).label))), /* @__PURE__ */ React.createElement("div", { style: { marginLeft: "auto", display: "flex", gap: 10, alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "'Share Tech Mono',monospace", fontSize: 8, color: "#1e3a5f", lineHeight: 1.6 } }, "EXPAND HOURS to see status buttons per activity \xB7 CLICK chip to cycle status \xB7 DRAG any activity to a future day column"))), /* @__PURE__ */ React.createElement("div", { style: {
+    background: "#040710",
+    borderBottom: "1px solid #0d1e35",
+    padding: "6px 18px",
+    display: "flex",
+    gap: 16,
+    flexWrap: "wrap",
+    alignItems: "center"
+  } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "'Share Tech Mono',monospace", fontSize: 7, color: "#1e3a5f", letterSpacing: ".2em", textTransform: "uppercase", flexShrink: 0 } }, "HOW TO UPDATE"), [
+    { icon: "\u25BC", color: "#3b82f6", text: "Expand an hour row (left column) to reveal activity cards" },
+    { icon: "\u2713", color: "#22c55e", text: "HOISTED \u2014 component lifted on planned day. Stays on that day." },
+    { icon: "\u26A0", color: "#ef4444", text: "DELAYED \u2014 stays on planned day for record, and a copy is pushed to Day N+1 to be done first" },
+    { icon: "\u2715", color: "#f97316", text: "MISSED \u2014 component not executed. Marked on planned day only." },
+    { icon: "\u283F", color: "#3b82f6", text: "Drag any card to a future day column to manually reschedule" }
+  ].map((tip, i) => /* @__PURE__ */ React.createElement("div", { key: i, style: { display: "flex", alignItems: "center", gap: 5 } }, /* @__PURE__ */ React.createElement("span", { style: {
+    fontFamily: "'Share Tech Mono',monospace",
+    fontSize: 9,
+    fontWeight: 900,
+    color: tip.color,
+    background: tip.color + "18",
+    border: `1px solid ${tip.color}44`,
+    padding: "1px 5px",
+    borderRadius: 2,
+    minWidth: 16,
+    textAlign: "center",
+    flexShrink: 0
+  } }, tip.icon), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 9, color: "#475569", fontFamily: "'Barlow Condensed',sans-serif" } }, tip.text)))), /* @__PURE__ */ React.createElement("div", { className: "matrix-wrap" }, /* @__PURE__ */ React.createElement("table", { className: "matrix-table" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", { className: "th-corner" }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "'Share Tech Mono',monospace", fontSize: 8, color: "#1e3a5f", lineHeight: 1.4 } }, "TIME", /* @__PURE__ */ React.createElement("br", null), "\u2193 HOUR")), Array.from({ length: 12 }, (_, i) => {
+    const day = i + 1;
+    const isOpen = !!expandedDays[day];
+    const ds = dayStats[day];
+    return /* @__PURE__ */ React.createElement(
+      "th",
+      {
+        key: day,
+        className: `th-day${isOpen ? " col-open" : ""}`,
+        style: { color: isOpen ? bd.color : bd.color + "88", borderBottomColor: isOpen ? bd.color : bd.color + "44" },
+        onClick: () => toggleDay(day)
+      },
+      /* @__PURE__ */ React.createElement("div", { className: "day-num", style: { color: "inherit" } }, "DAY ", day),
+      dayDates && dayDates[day] ? (() => {
+        var _a2;
+        const dt = dayDates[day];
+        const dk = dateKey(dt);
+        const isHol = holidaySet.has(dk);
+        const holName = isHol ? (_a2 = holidays.find((h) => h.date === dk)) == null ? void 0 : _a2.name : null;
+        return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "day-cal-date", style: { color: isHol ? "#f59e0b" : isOpen ? bd.color + "cc" : "#334155" } }, fmtShort(dt)), /* @__PURE__ */ React.createElement("div", { className: "day-cal-dow", style: { color: isHol ? "#f59e0b88" : "#1e3a5f" } }, DOW_SHORT[dt.getDay()]), isHol && /* @__PURE__ */ React.createElement("div", { className: "day-holiday-tag", title: holName }, holName));
+      })() : null,
+      /* @__PURE__ */ React.createElement("div", { className: "day-meta" }, ds.total, " activities"),
+      /* @__PURE__ */ React.createElement("div", { className: "day-stats" }, ds.hoisted > 0 && /* @__PURE__ */ React.createElement("span", { className: "ds-pill", style: { color: "#22c55e", background: "rgba(34,197,94,.1)" } }, "\u2713", ds.hoisted), ds.delayed > 0 && /* @__PURE__ */ React.createElement("span", { className: "ds-pill", style: { color: "#ef4444", background: "rgba(239,68,68,.1)" } }, "\u26A0", ds.delayed), ds.missed > 0 && /* @__PURE__ */ React.createElement("span", { className: "ds-pill", style: { color: "#f97316", background: "rgba(249,115,22,.1)" } }, "\u2715", ds.missed)),
+      /* @__PURE__ */ React.createElement("div", { className: "day-meta", style: { marginTop: 2 } }, isOpen ? "\u25B2 collapse" : "\u25BC expand")
+    );
+  }))), /* @__PURE__ */ React.createElement("tbody", null, HOURS.map((h) => {
+    const isHourOpen = !!expandedHours[h];
+    const hourHasAny = Object.values(matrix[h]).some((a) => a.length > 0);
+    return /* @__PURE__ */ React.createElement("tr", { key: h }, /* @__PURE__ */ React.createElement("td", { className: `td-hour${isHourOpen ? " row-open" : ""}`, onClick: () => toggleHour(h) }, /* @__PURE__ */ React.createElement("div", { className: "hour-inner" }, /* @__PURE__ */ React.createElement("span", { className: `chevron${isHourOpen ? " open" : ""}` }, "\u25B6"), /* @__PURE__ */ React.createElement("span", { className: `hour-text${isHourOpen ? " open" : ""}` }, String(h).padStart(2, "0"), ":00"), !hourHasAny && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 7, color: "#0d1e35" } }, "\u2014"), h === 12 && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 8, color: "#475569" } }, "\u2615"))), Array.from({ length: 12 }, (_, di) => {
+      const day = di + 1;
+      const isDayOpen = !!expandedDays[day];
+      const items = matrix[h][day] || [];
+      const hasData = items.length > 0;
+      const isDropTarget = dragOver && dragOver.day === day && dragOver.hour === h;
+      const canDrop = dragItem && day > dragItem.day;
+      let bgColor = di % 2 === 0 ? "#060b14" : "#05080f";
+      if (h === 12) bgColor = "rgba(71,85,105,.07)";
+      if (hasData && items.length === 1) bgColor = T(items[0].type).bg;
+      else if (hasData) bgColor = "#0a1525";
+      return /* @__PURE__ */ React.createElement(
+        "td",
+        {
+          key: day,
+          className: `td-cell${isDayOpen ? " col-open" : ""}${isDropTarget && canDrop ? " drag-over" : ""}`,
+          style: {
+            background: bgColor,
+            borderBottom: isHourOpen ? "1px solid #1e3a5f" : "1px solid #080e1a",
+            cursor: canDrop && dragItem ? "copy" : "default"
+          },
+          onDragOver: (e) => onDragOver(e, day, h),
+          onDragLeave,
+          onDrop: (e) => onDrop(e, day, h)
+        },
+        !isHourOpen && /* @__PURE__ */ React.createElement("div", { className: "cell-chips" }, h === 12 && !hasData && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 7, color: "#475569", fontStyle: "italic" } }, "lunch"), items.map((item, ii) => {
+          const cfg = T(item.type);
+          const sc = STATUS_CONFIG[item.status || "pending"];
+          const isDragging = dragItem && dragItem.id === item.id;
+          const isPushed = !!item.pushedFromDay;
+          return /* @__PURE__ */ React.createElement(
+            "span",
+            {
+              key: ii,
+              className: "chip",
+              draggable: true,
+              style: {
+                color: cfg.color,
+                background: item.status === "hoisted" ? "rgba(34,197,94,.15)" : item.status === "delayed" ? "rgba(239,68,68,.15)" : item.status === "missed" ? "rgba(249,115,22,.15)" : cfg.bg,
+                borderColor: sc.color + "99",
+                outline: "none",
+                cursor: "grab",
+                opacity: isDragging ? 0.3 : 1
+              },
+              onDragStart: (e) => onDragStart(e, item),
+              onDragEnd,
+              onClick: (e) => cycleStatus(e, item),
+              onContextMenu: (e) => openStatusMenu(e, item),
+              title: `${item.activity}
+Status: ${sc.label}${item.delayReason ? `
+Reason: ${item.delayReason}` : ""}
+Click to cycle \xB7 Right-click for menu \xB7 Drag to move`
+            },
+            /* @__PURE__ */ React.createElement("span", { className: "status-dot", style: { background: sc.dot } }),
+            cfg.short,
+            isPushed && /* @__PURE__ */ React.createElement("span", { style: { color: "#ef4444", fontSize: 7 } }, "\u2191D", item.pushedFromDay),
+            item.pushedToDay && /* @__PURE__ */ React.createElement("span", { style: { color: "#ef444488", fontSize: 7 } }, "\u2192D", item.pushedToDay)
+          );
+        })),
+        isHourOpen && /* @__PURE__ */ React.createElement("div", { className: "cell-cards" }, hasData ? items.map((item, ii) => {
+          const cfg = T(item.type);
+          const sc = STATUS_CONFIG[item.status || "pending"];
+          const pc = partColor(item.part);
+          const isDelayed = item.status === "delayed";
+          const isHoisted = item.status === "hoisted";
+          const isMissed = item.status === "missed";
+          const isDragging = dragItem && dragItem.id === item.id;
+          const isPushedFrom = !!item.pushedFromDay;
+          const hasPushed = !!item.pushedToDay;
+          return /* @__PURE__ */ React.createElement(
+            "div",
+            {
+              key: ii,
+              className: `act-card status-${item.status || "pending"}${isDragging ? " dragging" : ""}`,
+              style: {
+                background: isHoisted ? "rgba(34,197,94,.08)" : isDelayed ? "rgba(239,68,68,.08)" : isMissed ? "rgba(249,115,22,.08)" : cfg.bg,
+                borderColor: isDelayed ? "#ef4444" : isHoisted ? "#22c55e" : isMissed ? "#f97316" : cfg.color,
+                color: cfg.color,
+                cursor: "grab",
+                opacity: isDragging ? 0.3 : 1
+              },
+              draggable: true,
+              onDragStart: (e) => onDragStart(e, item),
+              onDragEnd,
+              onContextMenu: (e) => openStatusMenu(e, item)
+            },
+            /* @__PURE__ */ React.createElement("div", { className: "act-header" }, /* @__PURE__ */ React.createElement("span", { className: "act-time" }, item.time), item.status && item.status !== "pending" && /* @__PURE__ */ React.createElement("span", { style: {
+              fontSize: 8,
+              color: sc.color,
+              fontWeight: 900,
+              letterSpacing: ".04em",
+              padding: "0 4px",
+              borderRadius: 1,
+              background: sc.color + "22",
+              border: `1px solid ${sc.color}44`
+            } }, sc.icon, " ", sc.label.replace(" \u2713", "").replace(" \u26A0", "").replace(" \u2715", "")), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 7, color: "#1e3a5f", marginLeft: "auto", fontFamily: "'Share Tech Mono',monospace" } }, "\u283F drag")),
+            /* @__PURE__ */ React.createElement("div", { className: "act-name", style: { color: isHoisted ? "#22c55e" : isDelayed ? "#ef4444" : isMissed ? "#f97316" : cfg.color } }, isDayOpen ? item.activity : cfg.short),
+            isPushedFrom && /* @__PURE__ */ React.createElement("div", { style: {
+              marginTop: 3,
+              padding: "2px 5px",
+              borderRadius: 1,
+              background: "rgba(239,68,68,.12)",
+              border: "1px solid #ef444455",
+              fontSize: 7,
+              color: "#ef4444",
+              fontFamily: "'Share Tech Mono',monospace",
+              lineHeight: 1.5
+            } }, "\u26A0 RESCHEDULED \u2014 delayed from Day ", item.pushedFromDay, isDayOpen && item.pushedFromActivity ? /* @__PURE__ */ React.createElement("span", { style: { color: "#ef444499" } }, " \xB7 ", item.pushedFromActivity) : ""),
+            hasPushed && /* @__PURE__ */ React.createElement("div", { style: {
+              marginTop: 3,
+              padding: "2px 5px",
+              borderRadius: 1,
+              background: "rgba(239,68,68,.1)",
+              border: "1px solid #ef444444",
+              fontSize: 7,
+              color: "#ef4444",
+              fontFamily: "'Share Tech Mono',monospace",
+              lineHeight: 1.5
+            } }, "\u2192 copy rescheduled to Day ", item.pushedToDay, " \xB7 hoist first"),
+            item.delayReason && /* @__PURE__ */ React.createElement("div", { className: "delay-reason-tag" }, /* @__PURE__ */ React.createElement("span", null, "\u26A0"), /* @__PURE__ */ React.createElement("span", null, item.delayReason)),
+            /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 2, marginTop: 4, flexWrap: "wrap" } }, [
+              { key: "hoisted", label: "\u2713 HOISTED", color: "#22c55e" },
+              { key: "delayed", label: "\u26A0 DELAYED", color: "#ef4444" },
+              { key: "missed", label: "\u2715 MISSED", color: "#f97316" },
+              { key: "pending", label: "\u25CB PENDING", color: "#64748b" }
+            ].map(({ key, label, color }) => {
+              const active = (item.status || "pending") === key;
+              return /* @__PURE__ */ React.createElement(
+                "button",
+                {
+                  key,
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    key === "delayed" ? openDelayModal(item) : setStatus(item, key);
+                  },
+                  style: {
+                    fontSize: 7,
+                    fontWeight: 800,
+                    padding: "2px 5px",
+                    borderRadius: 1,
+                    cursor: "pointer",
+                    letterSpacing: ".03em",
+                    border: "1px solid",
+                    fontFamily: "'Barlow Condensed',sans-serif",
+                    color: active ? color : "#334155",
+                    background: active ? color + "22" : "transparent",
+                    borderColor: active ? color + "88" : "#0d1e35",
+                    transition: "all .12s"
+                  },
+                  title: key === "delayed" ? "Mark delayed + add reason" : `Mark as ${label}`
+                },
+                label
+              );
+            })),
+            item.part && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 3 } }, /* @__PURE__ */ React.createElement("span", { className: "act-part", style: { color: pc, background: pc + "22" } }, "Crane ", item.part === "AB" ? "A+B" : item.part))
+          );
+        }) : /* @__PURE__ */ React.createElement("div", { style: { padding: "6px 4px", fontSize: 8, color: "#0d1e35", textAlign: "center" } }, h === 12 ? "\u2615 LUNCH" : "\u2014"))
+      );
+    }));
+  })))), /* @__PURE__ */ React.createElement("div", { className: "pct-panel" }, /* @__PURE__ */ React.createElement("div", { className: "pct-panel-title" }, "\u25C8 DAILY PLANNED % COMPLETE", /* @__PURE__ */ React.createElement("span", { style: { color: "#1e3a5f", fontFamily: "'Share Tech Mono',monospace", fontSize: 7 } }, "\xB7 hoisted \xF7 planned activities (excl. rescheduled)"), (() => {
+    const totH = Object.values(dayStats).reduce((s, d) => s + d.hoisted, 0);
+    const totT = Object.values(dayStats).reduce((s, d) => s + d.total, 0);
+    const ovr = totT > 0 ? Math.round(totH / totT * 100) : 0;
+    const col = ovr >= 80 ? "#22c55e" : ovr >= 50 ? "#f59e0b" : "#ef4444";
+    return /* @__PURE__ */ React.createElement("span", { style: {
+      marginLeft: "auto",
+      fontFamily: "'Barlow Condensed',sans-serif",
+      fontSize: 13,
+      fontWeight: 900,
+      color: col,
+      background: col + "18",
+      border: `1px solid ${col}44`,
+      padding: "1px 8px",
+      borderRadius: 2,
+      letterSpacing: ".03em"
+    } }, "OVERALL ", ovr, "%");
+  })()), /* @__PURE__ */ React.createElement("div", { className: "pct-grid" }, Array.from({ length: 12 }, (_, i) => {
+    const d = i + 1;
+    const ds = dayStats[d];
+    const pct = ds.pct;
+    const col = pct === 100 ? "#22c55e" : pct >= 80 ? "#34d399" : pct >= 50 ? "#f59e0b" : pct > 0 ? "#ef4444" : "#334155";
+    const dt = dayDates == null ? void 0 : dayDates[d];
+    return /* @__PURE__ */ React.createElement("div", { key: d, className: "pct-col", style: { borderColor: ds.anyActioned ? "#1e3a5f" : "#0d1e35" } }, /* @__PURE__ */ React.createElement("div", { className: "pct-day-label" }, "D", d), /* @__PURE__ */ React.createElement("div", { className: "pct-value", style: { color: ds.total === 0 ? "#1e3a5f" : col } }, ds.total === 0 ? "\u2014" : `${pct}%`), /* @__PURE__ */ React.createElement("div", { className: "pct-bar-wrap" }, /* @__PURE__ */ React.createElement("div", { className: "pct-bar-fill", style: {
+      width: `${pct}%`,
+      background: pct === 100 ? "linear-gradient(90deg,#16a34a,#22c55e)" : pct >= 50 ? "linear-gradient(90deg,#d97706,#f59e0b)" : "linear-gradient(90deg,#b91c1c,#ef4444)"
+    } })), /* @__PURE__ */ React.createElement("div", { className: "pct-counts" }, ds.total > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "pct-count-row" }, /* @__PURE__ */ React.createElement("span", { style: { color: "#1e3a5f" } }, "plan"), /* @__PURE__ */ React.createElement("span", { style: { color: "#475569" } }, ds.total)), /* @__PURE__ */ React.createElement("div", { className: "pct-count-row" }, /* @__PURE__ */ React.createElement("span", { style: { color: "#22c55e88" } }, "\u2713"), /* @__PURE__ */ React.createElement("span", { style: { color: "#22c55e" } }, ds.hoisted)), ds.delayed > 0 && /* @__PURE__ */ React.createElement("div", { className: "pct-count-row" }, /* @__PURE__ */ React.createElement("span", { style: { color: "#ef444488" } }, "\u26A0"), /* @__PURE__ */ React.createElement("span", { style: { color: "#ef4444" } }, ds.delayed)), ds.missed > 0 && /* @__PURE__ */ React.createElement("div", { className: "pct-count-row" }, /* @__PURE__ */ React.createElement("span", { style: { color: "#f9731688" } }, "\u2715"), /* @__PURE__ */ React.createElement("span", { style: { color: "#f97316" } }, ds.missed)), ds.rescheduled > 0 && /* @__PURE__ */ React.createElement("div", { className: "pct-count-row" }, /* @__PURE__ */ React.createElement("span", { style: { color: "#f59e0b88" } }, "\u2191"), /* @__PURE__ */ React.createElement("span", { style: { color: "#f59e0b" } }, ds.rescheduled)))), dt && /* @__PURE__ */ React.createElement("div", { className: "pct-date-sub" }, fmtShort(dt)));
+  }))), /* @__PURE__ */ React.createElement("div", { className: "legend-wrap" }, /* @__PURE__ */ React.createElement("span", { className: "legend-label" }, "TYPES \xB7"), usedTypes.filter((t) => t !== "BREAK").map((t) => {
+    const cfg = T(t);
+    const isActive = filterType === t;
+    return /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        key: t,
+        className: `lg-chip${isActive ? " active" : ""}`,
+        style: isActive ? { color: cfg.color, borderColor: cfg.color + "55", background: cfg.bg } : {},
+        onClick: () => setFT(filterType === t ? "ALL" : t)
+      },
+      /* @__PURE__ */ React.createElement("span", { className: "lg-dot", style: { background: cfg.color } }),
+      cfg.label
+    );
+  })), /* @__PURE__ */ React.createElement("div", { className: "summary-bar" }, Object.entries(BLOCKS).map(([k, b]) => {
+    const dd = allItems[k];
+    const all = Object.values(dd).flat().filter((i) => i.type !== "BREAK");
+    const total = all.length, hoisted = all.filter((i) => i.status === "hoisted").length, delayed = all.filter((i) => i.status === "delayed").length, missed = all.filter((i) => i.status === "missed").length;
+    const cA = all.filter((i) => i.part === "A").length, cB = all.filter((i) => i.part === "B").length;
+    return /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        key: k,
+        className: `sb${block === k ? " active" : ""}`,
+        style: { color: b.color, borderColor: block === k ? b.color + "66" : "#0d1e35", background: block === k ? b.color + "08" : "#060b14" },
+        onClick: () => {
+          setBlock(k);
+          setExpandedHours({});
+          setExpandedDays({});
+        }
+      },
+      /* @__PURE__ */ React.createElement("div", { className: "sb-title" }, b.label),
+      /* @__PURE__ */ React.createElement("div", { className: "sb-grid" }, /* @__PURE__ */ React.createElement("span", null, "\u{1F4CB} ", total, " activities"), /* @__PURE__ */ React.createElement("span", null, "\u{1F535} Crane A: ", cA), /* @__PURE__ */ React.createElement("span", { style: { color: "#22c55e" } }, "\u2713 Hoisted: ", hoisted), /* @__PURE__ */ React.createElement("span", null, "\u{1F7E1} Crane B: ", cB), /* @__PURE__ */ React.createElement("span", { style: { color: "#ef4444" } }, "\u26A0 Delayed: ", delayed), /* @__PURE__ */ React.createElement("span", { style: { color: "#f97316" } }, "\u2715 Missed: ", missed))
+    );
+  })), statusMenu && /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      ref: menuRef,
+      className: "status-menu",
+      style: { left: Math.min(statusMenu.x, window.innerWidth - 170), top: Math.min(statusMenu.y, window.innerHeight - 160) }
+    },
+    /* @__PURE__ */ React.createElement("div", { className: "sm-header" }, "SET STATUS"),
+    Object.entries(STATUS_CONFIG).map(([key, cfg]) => /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        key,
+        className: "sm-item",
+        style: {
+          color: statusMenu.item.status === key ? cfg.color : "#94a3b8",
+          background: statusMenu.item.status === key ? cfg.color + "15" : ""
+        },
+        onClick: () => key === "delayed" ? openDelayModal(statusMenu.item) : setStatus(statusMenu.item, key)
+      },
+      /* @__PURE__ */ React.createElement("span", { className: "sm-dot", style: { background: cfg.dot } }),
+      cfg.label,
+      key === "delayed" && /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", fontSize: 8, color: "#475569" } }, "+ reason"),
+      statusMenu.item.status === key && key !== "delayed" && /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", fontSize: 9 } }, "\u2713")
+    )),
+    /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        className: "sm-item",
+        style: { borderTop: "1px solid #0d1e35", color: "#475569", fontSize: 10 },
+        onClick: () => setStatusMenu(null)
+      },
+      "Cancel"
+    )
+  ), dragItem && /* @__PURE__ */ React.createElement("div", { className: "drag-ghost", style: { left: dragPos.x, top: dragPos.y } }, "\u{1F4C5} ", dragItem.activity, " \u2192 Day ", (_a = dragOver == null ? void 0 : dragOver.day) != null ? _a : "?", " \xB7 drops at start of sequence"), toast && /* @__PURE__ */ React.createElement("div", { className: "toast" }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14 } }, toast.icon), toast.msg), delayModal && /* @__PURE__ */ React.createElement("div", { className: "delay-overlay", onClick: (e) => {
+    if (e.target.classList.contains("delay-overlay")) setDelayModal(null);
+  } }, /* @__PURE__ */ React.createElement("div", { className: "delay-modal" }, /* @__PURE__ */ React.createElement("div", { className: "delay-modal-header" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "delay-modal-title" }, "\u26A0 Delay Reason"), /* @__PURE__ */ React.createElement("div", { className: "delay-modal-sub" }, delayModal.item.activity, " \xB7 Day ", delayModal.item.day)), /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      style: { background: "none", border: "none", color: "#475569", cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "2px 4px" },
+      onClick: () => setDelayModal(null)
+    },
+    "\u2715"
+  )), /* @__PURE__ */ React.createElement("div", { className: "delay-modal-body" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "delay-section-label" }, "Common Reasons"), /* @__PURE__ */ React.createElement("div", { className: "delay-reasons-grid" }, DELAY_REASONS.map((r, i) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: i,
+      className: `delay-reason-btn${delayModal.selectedReason === r ? " selected" : ""}`,
+      onClick: () => setDelayModal((p) => __spreadProps(__spreadValues({}, p), { selectedReason: p.selectedReason === r ? null : r, customReason: "" }))
+    },
+    /* @__PURE__ */ React.createElement("span", { className: "delay-reason-icon" }, r.icon),
+    /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 10 } }, r.label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 8, opacity: 0.6, marginTop: 1 } }, r.desc))
+  )))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "delay-section-label" }, "Or describe the reason"), /* @__PURE__ */ React.createElement(
+    "textarea",
+    {
+      className: "delay-custom-input",
+      rows: 2,
+      placeholder: "e.g. Precast unit 4B-PC-401 failed survey check, re-survey needed\u2026",
+      value: delayModal.customReason,
+      onChange: (e) => setDelayModal((p) => __spreadProps(__spreadValues({}, p), { customReason: e.target.value, selectedReason: e.target.value ? null : p.selectedReason }))
+    }
+  )), (delayModal.selectedReason || delayModal.customReason.trim()) && /* @__PURE__ */ React.createElement("div", { style: {
+    padding: "7px 10px",
+    borderRadius: 2,
+    background: "rgba(239,68,68,.08)",
+    border: "1px solid #ef444433",
+    fontSize: 10,
+    color: "#ef4444",
+    fontFamily: "'Barlow Condensed',sans-serif",
+    display: "flex",
+    alignItems: "flex-start",
+    gap: 6
+  } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, flexShrink: 0 } }, ((_b = delayModal.selectedReason) == null ? void 0 : _b.icon) || "\u{1F4DD}"), /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("strong", null, "Reason: "), delayModal.customReason.trim() || ((_c = delayModal.selectedReason) == null ? void 0 : _c.label), delayModal.selectedReason && !delayModal.customReason.trim() && /* @__PURE__ */ React.createElement("span", { style: { opacity: 0.6 } }, " \u2014 ", delayModal.selectedReason.desc)))), /* @__PURE__ */ React.createElement("div", { className: "delay-modal-footer" }, /* @__PURE__ */ React.createElement("button", { className: "delay-btn-cancel", onClick: () => setDelayModal(null) }, "Cancel"), /* @__PURE__ */ React.createElement("button", { className: "delay-btn-confirm", onClick: confirmDelay }, "\u26A0 Confirm Delay")))), resetConfirm && /* @__PURE__ */ React.createElement("div", { className: "reset-overlay", onClick: (e) => {
+    if (e.target.classList.contains("reset-overlay")) setResetConfirm(false);
+  } }, /* @__PURE__ */ React.createElement("div", { className: "reset-modal" }, /* @__PURE__ */ React.createElement("div", { className: "reset-icon" }, "\u21BA"), /* @__PURE__ */ React.createElement("div", { className: "reset-title" }, "Reset All Statuses?"), /* @__PURE__ */ React.createElement("div", { className: "reset-body" }, "This will clear ", /* @__PURE__ */ React.createElement("strong", { style: { color: "#e2e8f0" } }, "all hoisted, delayed, missed"), " statuses, delay reasons, and rescheduled copies across all 3 blocks.", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("span", { style: { color: "#ef4444" } }, "This action cannot be undone."), /* @__PURE__ */ React.createElement("br", null), "Export an Excel snapshot first to preserve your current progress."), /* @__PURE__ */ React.createElement("div", { className: "reset-footer" }, /* @__PURE__ */ React.createElement("button", { className: "reset-btn-cancel", onClick: () => setResetConfirm(false) }, "Cancel"), /* @__PURE__ */ React.createElement("button", { className: "reset-btn-confirm", onClick: resetAll }, "\u21BA Confirm Reset")))), calOpen && /* @__PURE__ */ React.createElement("div", { className: "cal-overlay", onClick: (e) => {
+    if (e.target.classList.contains("cal-overlay")) setCalOpen(false);
+  } }, /* @__PURE__ */ React.createElement("div", { className: "cal-modal", style: { maxWidth: 600, width: "95vw" } }, /* @__PURE__ */ React.createElement("div", { className: "cal-header" }, /* @__PURE__ */ React.createElement("span", { className: "cal-title" }, "\u{1F4C5} Block Start Dates"), /* @__PURE__ */ React.createElement("button", { className: "cal-close", onClick: () => setCalOpen(false) }, "\u2715")), /* @__PURE__ */ React.createElement("div", { className: "cal-body" }, /* @__PURE__ */ React.createElement("div", { className: "cal-section" }, /* @__PURE__ */ React.createElement("div", { className: "cal-section-label" }, "Day 1 Start Date \u2014 per Block"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: "#1e3a5f", marginBottom: 8, fontFamily: "'Share Tech Mono',monospace" } }, "Each block can start on a different date. Sundays and public holidays are automatically skipped."), Object.entries(BLOCKS).map(([blk, bd2]) => /* @__PURE__ */ React.createElement("div", { key: blk, style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 8 } }, /* @__PURE__ */ React.createElement("span", { style: {
+    width: 52,
+    fontFamily: "'Share Tech Mono',monospace",
+    fontSize: 11,
+    fontWeight: 700,
+    color: bd2.color,
+    background: "#0a1a3c",
+    border: `1px solid ${bd2.color}44`,
+    borderRadius: 4,
+    padding: "3px 6px",
+    textAlign: "center",
+    flexShrink: 0
+  } }, blk), /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      type: "date",
+      className: "cal-date-input",
+      style: { flex: 1, marginBottom: 0 },
+      value: blockDateInput[blk],
+      onChange: (e) => setBlockDateInput((p) => __spreadProps(__spreadValues({}, p), { [blk]: e.target.value }))
+    }
+  ), blockDateInput[blk] && blockDayDatesPreview[blk] && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 9, color: "#3b82f6", fontFamily: "'Share Tech Mono',monospace", flexShrink: 0 } }, "Day 1: ", fmtFull(blockDayDatesPreview[blk][1]), " \u2192 Day 12: ", fmtFull(blockDayDatesPreview[blk][12]))))), Object.entries(BLOCKS).some(([blk]) => blockDateInput[blk]) && /* @__PURE__ */ React.createElement("div", { className: "cal-section" }, /* @__PURE__ */ React.createElement("div", { className: "cal-section-label" }, "Day \u2192 Date Preview (all blocks)"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: `repeat(${Object.keys(BLOCKS).length},1fr)`, gap: 6 } }, Object.entries(BLOCKS).map(([blk, bd2]) => {
+    const prev = blockDayDatesPreview[blk];
+    if (!prev) return /* @__PURE__ */ React.createElement("div", { key: blk });
+    return /* @__PURE__ */ React.createElement("div", { key: blk }, /* @__PURE__ */ React.createElement("div", { style: {
+      fontFamily: "'Share Tech Mono',monospace",
+      fontSize: 10,
+      fontWeight: 700,
+      color: bd2.color,
+      marginBottom: 4,
+      borderBottom: `1px solid ${bd2.color}44`,
+      paddingBottom: 2
+    } }, blk), /* @__PURE__ */ React.createElement("div", { className: "cal-preview", style: { maxHeight: 160 } }, Array.from({ length: 12 }, (_, i) => {
+      var _a2;
+      const day = i + 1;
+      const dt = prev[day];
+      if (!dt) return null;
+      const dk = dateKey(dt);
+      const isHol = holidaySet.has(dk);
+      const holName = isHol ? (_a2 = holidays.find((h) => h.date === dk)) == null ? void 0 : _a2.name : null;
+      return /* @__PURE__ */ React.createElement("div", { key: day, className: `cal-preview-row${isHol ? " holiday" : ""}`, style: { padding: "1px 0" } }, /* @__PURE__ */ React.createElement("span", { className: "cpd-num" }, "D", day), /* @__PURE__ */ React.createElement("span", { className: "cpd-date", style: { fontSize: 9 } }, DOW_SHORT[dt.getDay()], " ", dt.getDate(), " ", MON_SHORT[dt.getMonth()]), isHol && /* @__PURE__ */ React.createElement("span", { className: "cpd-note", style: { color: "#f59e0b", fontSize: 8 } }, holName == null ? void 0 : holName.split(" ")[0]));
+    })));
+  }))), /* @__PURE__ */ React.createElement("div", { className: "cal-section cal-holidays-section" }, /* @__PURE__ */ React.createElement("div", { className: "cal-section-label", style: { display: "flex", justifyContent: "space-between" } }, /* @__PURE__ */ React.createElement("span", null, "Public Holidays (", holidays.length, ") \u2014 applied to all blocks"), /* @__PURE__ */ React.createElement("span", { style: { color: "#334155", fontSize: 7 } }, "click \xD7 to remove \xB7 add custom below")), /* @__PURE__ */ React.createElement("div", { className: "cal-holidays-list" }, holidays.slice().sort((a, b) => a.date.localeCompare(b.date)).map((h) => /* @__PURE__ */ React.createElement("div", { key: h.date, className: "holiday-item" }, /* @__PURE__ */ React.createElement("span", { className: "hi-date" }, h.date), /* @__PURE__ */ React.createElement("span", { className: "hi-name" }, h.name), /* @__PURE__ */ React.createElement("button", { className: "hi-del", onClick: () => removeHoliday(h.date), title: "Remove" }, "\xD7")))), /* @__PURE__ */ React.createElement("div", { className: "cal-add-holiday" }, /* @__PURE__ */ React.createElement("input", { type: "date", value: newHolDate, onChange: (e) => setNewHolDate(e.target.value) }), /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      type: "text",
+      value: newHolName,
+      onChange: (e) => setNewHolName(e.target.value),
+      placeholder: "Holiday name (optional)"
+    }
+  ), /* @__PURE__ */ React.createElement("button", { className: "cal-btn-add", onClick: addHoliday }, "+ Add")))), /* @__PURE__ */ React.createElement("div", { className: "cal-footer" }, /* @__PURE__ */ React.createElement("button", { className: "cal-btn-cancel", onClick: () => setCalOpen(false) }, "Cancel"), /* @__PURE__ */ React.createElement("button", { className: "cal-btn-apply", onClick: applyCalendar }, "Apply Dates")))));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(/* @__PURE__ */ React.createElement(TaktPlan, null));
+
+</script>
+</body>
+</html>
